@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rob Run calculator</title>
+<meta name="claude:search" content="A fan-made calculator for the game Rob Run. Mark what you have unlocked in Lenny's shipments tree (all 171 shipments), tick the base items you own, and it works out the jail time the weekly Federal Raid gives you, with a raid countdown and what you drop when killed or arrested. Styled like a night-time game HUD with a cash counter, wanted stars and a zoomable tech-tree menu with item icons coloured by class (green, violet, gold, red), where you can add your own screenshots from the game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: in-game HUD at night: loud, quick to read, numbers first.
+   IDEA: Lenny's shipments menu: a dark tech tree off one spine, tiles light up as you unlock them.
+   PICTURE: the full 171-tile shipment tree, zoomable, with the sentence ticking up in the HUD.
+   COLOUR and TYPE: asphalt night in both themes, cash green, siren red and blue; Bungee + Chakra Petch.
+   LAYOUT: HUD bar, raid clock, shipments tree with info panel, base items, sentence, drops, raid wipe. */
+:root{color-scheme:dark;--bg:#0d0f12;--paper:#161a20;--paper2:#1e232b;--ink:#eef2f5;--mute:#9aa4af;--line:#2c333d;--red:#ff3b3b;--blue:#3d8bff;--cash:#5be37a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Chakra Petch",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(4vw,14px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,.big{font-family:Bungee,Impact,sans-serif;font-weight:400;line-height:1.05;text-wrap:balance;margin:0}
+h1{font-size:clamp(34px,6vw,60px);text-shadow:0 4px 0 #000,0 0 30px rgba(255,59,59,.35)}h2{font-size:clamp(24px,3.4vw,36px)}
+.hud{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;justify-content:space-between;padding:8px max(4vw,14px);background:rgba(8,9,11,.94);border-bottom:2px solid var(--line)}
+.hud .cashc{font:400 clamp(18px,3vw,26px) Bungee,sans-serif;color:var(--cash);white-space:nowrap;font-variant-numeric:tabular-nums}
+.hud .yrs{font:400 clamp(18px,3vw,26px) Bungee,sans-serif;color:var(--red);white-space:nowrap}
+.hud .stars{display:flex;gap:3px}.hud .stars svg{width:22px;height:22px}
+.hud small{color:var(--mute);font-size:13px}
+.top{position:relative;overflow:hidden;background:radial-gradient(60% 80% at 12% 0%,rgba(255,59,59,.38),transparent 60%),radial-gradient(60% 80% at 88% 0%,rgba(61,139,255,.38),transparent 60%),linear-gradient(#141821,#0d0f12)}
+.sky{position:absolute;inset:auto 0 0 0;height:60%;width:100%;pointer-events:none}
+.top .wrap{position:relative}.top p{max-width:60ch;margin:10px 0 0;color:#c9d1da}
+.clock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:24px 0 16px}
+.flap{background:rgba(10,12,15,.88);border:2px solid var(--line);clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);padding:12px 6px 8px;text-align:center}
+.flap b{display:block;font:400 clamp(36px,8vw,88px)/1 Bungee,Impact,sans-serif;color:var(--red);text-shadow:0 0 22px rgba(255,59,59,.5);font-variant-numeric:tabular-nums}
+.flap span{font-size:13px;color:var(--mute)}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:end}
+label{display:grid;gap:4px;font-size:14px;font-weight:600;color:var(--mute)}
+input,select,button{font:inherit;font-size:16px;min-height:44px;border-radius:0}
+input,select{border:2px solid var(--line);background:#0b0d10;color:var(--ink);padding:8px 10px;width:100%}
+input[type=checkbox]{width:22px;min-height:22px;height:22px;accent-color:var(--cash)}
+:focus-visible{outline:3px solid var(--cash);outline-offset:2px}
+button{border:0;background:var(--cash);color:#06210f;padding:0 16px;font-weight:700;cursor:pointer;clip-path:polygon(8px 0,100% 0,calc(100% - 8px) 100%,0 100%)}
+button.ghost{background:var(--paper2);color:var(--ink);clip-path:none;border:2px solid var(--line);padding:0 12px}
+.sheet{background:linear-gradient(180deg,var(--paper2),var(--paper));border:2px solid var(--line);clip-path:polygon(20px 0,100% 0,100% calc(100% - 20px),calc(100% - 20px) 100%,0 100%,0 20px);padding:clamp(16px,3vw,32px);margin-top:24px;position:relative}
+.tag{display:inline-flex;gap:8px;align-items:center;color:var(--mute);font-size:13px;font-weight:600;margin-bottom:8px}
+.tag kbd{font:400 13px Bungee,sans-serif;background:var(--ink);color:var(--bg);padding:2px 8px}
+.note{font-size:14px;color:var(--mute);margin:8px 0 0}
+.chips{display:flex;gap:6px;overflow-x:auto;padding:4px 0;margin-top:12px}
+.chips button{flex:none;background:var(--paper2);color:var(--ink);clip-path:none;border:2px solid var(--line);min-height:40px;font-size:14px;padding:0 12px}
+.chips button.on{border-color:var(--cash);color:var(--cash)}
+/* shipments tree */
+.ship{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:14px;margin-top:12px}
+.view{position:relative;background:radial-gradient(circle at 33% 50%,#1a2330,#0a0c0f 70%);border:2px solid var(--line);overflow:auto;max-height:72vh;cursor:grab;touch-action:pan-x pan-y}
+.view.drag{cursor:grabbing}
+.view svg{display:block}
+.zoom{position:sticky;left:8px;top:8px;z-index:2;display:inline-flex;gap:4px;margin:8px}
+.zoom button{min-height:40px;min-width:40px;padding:0 10px;background:rgba(10,12,15,.9);color:var(--ink);border:2px solid var(--line);clip-path:none}
+.nd{cursor:pointer}
+.r0{--rc:#c3ccd6}.r1{--rc:#5fd35a}.r2{--rc:#b46cf0}.r3{--rc:#f2b631}.r4{--rc:#ff4545}
+.nd{opacity:.42}.nd rect.t{fill:#151a21;stroke:var(--rc);stroke-width:2}
+.nd use{color:var(--rc)}
+.nd.av{opacity:1}.nd.av rect.t{fill:#161b22;stroke-width:3}
+.nd.on{opacity:1}.nd.on rect.t{fill:color-mix(in srgb,var(--rc) 30%,#12161c);stroke-width:3}.nd.on use{color:#fff}
+.nd .ck{display:none}.nd.on .ck{display:inline}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:14px}.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{width:14px;height:14px;background:var(--rc);display:inline-block}
+.nd.hit rect.t{stroke:var(--blue);stroke-width:4}
+.nd.sel rect.t{stroke:#fff;stroke-width:4}
+.nd:focus{outline:none}.nd:focus-visible rect.t{stroke:#fff;stroke-width:4}
+.nd text{font:700 13px "Chakra Petch",sans-serif;fill:#9aa4af}
+.nd text.tr{fill:var(--rc)}.nd.on text.tr{fill:#fff}
+.nd text.q{fill:#ffd15c;font:400 16px Bungee,sans-serif}
+.nd text.jl{fill:var(--red);font-size:12px}
+.ln{stroke:#2f3844;stroke-width:3;fill:none}.ln.on{stroke:#e9eef3}
+.bl{font:400 20px Bungee,sans-serif;fill:#c9d1da}
+.info{background:#0b0d10;border:2px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:8px}
+.info h3{margin:0;font:400 20px/1.15 Bungee,sans-serif}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;font-size:14px}.kv dt{color:var(--mute)}.kv dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.shot{width:100%;aspect-ratio:1;object-fit:cover;border:2px solid var(--line)}
+.it{grid-template-columns:52px minmax(0,1fr)!important;align-items:start!important}.it b,.it small{grid-column:2!important}.it .step{grid-column:2!important;grid-row:3!important;margin-top:4px}.pic{grid-row:1/4!important}
+.pic{grid-row:1/3;width:52px;height:52px;min-height:52px;padding:0;clip-path:none;background:#151a21;border:2px dashed #3a434f;color:#8b96a3;display:grid;place-items:center;overflow:hidden}
+.pic svg{width:28px;height:28px;fill:currentColor}.pic img{width:100%;height:100%;object-fit:cover}
+
+symbol path{fill-rule:evenodd}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--red);color:#fff;padding:10px 16px;font-weight:600;z-index:9;max-width:90vw}
+.pill{display:inline-block;font:400 12px Bungee,sans-serif;padding:2px 8px;border:2px solid currentColor;align-self:flex-start}
+.tot{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:12px}
+.tot div{font-size:14px;color:var(--mute)}.tot b{display:block;font:400 30px/1.1 Bungee,Impact,sans-serif;color:var(--cash);white-space:nowrap}
+.tot .r b{color:var(--red)}
+.hits{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.hits button{min-height:36px;font-size:14px;background:var(--paper2);color:var(--ink);clip-path:none;border:1px solid var(--line);padding:0 10px}
+/* base items */
+.items{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin-top:12px}
+.it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:center;background:#0b0d10;border:2px solid var(--line);padding:8px 10px}
+.it{border-left:5px solid var(--rc)!important}.it.on{border-color:var(--rc)!important;background:color-mix(in srgb,var(--rc) 12%,#0b0d10)}
+.it .pic{border-color:var(--rc);color:var(--rc)}
+.rn{font-weight:700;color:var(--rc)}
+.it b{font-weight:600;font-size:15px;line-height:1.25}.it small{grid-column:1;color:var(--mute);font-size:13px;line-height:1.35}
+.step{grid-row:1/3;grid-column:2;display:flex;align-items:center;gap:2px}
+.step button{min-height:36px;min-width:36px;padding:0;clip-path:none;background:var(--paper2);color:var(--ink);border:1px solid var(--line)}
+.step span{min-width:2ch;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+/* sentence */
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:clamp(18px,4vw,44px);margin-top:14px}
+.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.board{background:repeating-linear-gradient(90deg,transparent 0 46px,rgba(255,255,255,.05) 46px 52px),#0a0c0f;border:2px solid var(--line);padding:20px;display:flex;flex-direction:column;gap:12px}
+.big{font-size:clamp(60px,11vw,120px);color:var(--red);text-shadow:0 0 28px rgba(255,59,59,.4),0 5px 0 #000;font-variant-numeric:tabular-nums}
+.meter{height:14px;background:#1d232b;border:1px solid var(--line)}.meter i{display:block;height:100%;background:var(--red)}
+table{width:100%;border-collapse:collapse;margin-top:12px;font-size:15px}
+th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;color:var(--mute);font-weight:600}td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td input,td select{min-height:40px}
+.st{font:400 13px Bungee,sans-serif;padding:3px 8px;white-space:nowrap;display:inline-block}
+.st.lost{background:var(--red);color:#fff}.st.kept{color:var(--cash);border:2px solid var(--cash)}
+.lists{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:12px}
+.lists ul{margin:6px 0 0;padding-left:1.2em}.lists h3{margin:0;font:400 18px Bungee,sans-serif}
+footer{color:var(--mute);font-size:14px}footer a{color:var(--blue)}
+@media(prefers-reduced-motion:no-preference){.nd rect.t{transition:fill .2s,stroke .2s}.st.lost{animation:stamp .25s ease-out}@keyframes stamp{from{transform:scale(1.5);opacity:0}}}
+@media(max-width:900px){.ship{grid-template-columns:minmax(0,1fr)}.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.fields,.lists{grid-template-columns:minmax(0,1fr)}.clock{gap:6px}.hud small{display:none}.view{max-height:60vh}
+ table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="hud" role="status">
+  <div class="cashc" id="hcash">$0</div>
+  <div class="yrs" id="hyrs">0 yrs</div>
+  <div class="stars" id="hstars" aria-label="Wanted level"></div>
+  <small id="hraid"></small>
+</div>
+<header class="band top">
+  <svg class="sky" viewBox="0 0 1200 300" preserveAspectRatio="none" aria-hidden="true">
+    <defs><linearGradient id="bld" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2029"/><stop offset="1" stop-color="#0d0f12"/></linearGradient>
+    <pattern id="win" width="22" height="26" patternUnits="userSpaceOnUse"><rect x="6" y="8" width="8" height="10" fill="#f6d77a" opacity=".16"/></pattern></defs>
+    <g fill="url(#bld)"><rect x="0" y="150" width="110" height="150"/><rect x="100" y="90" width="90" height="210"/><rect x="185" y="170" width="120" height="130"/><rect x="300" y="60" width="70" height="240"/><rect x="365" y="130" width="140" height="170"/><rect x="500" y="100" width="90" height="200"/><rect x="585" y="180" width="150" height="120"/><rect x="730" y="70" width="80" height="230"/><rect x="805" y="140" width="130" height="160"/><rect x="930" y="40" width="85" height="260"/><rect x="1010" y="150" width="110" height="150"/><rect x="1115" y="110" width="85" height="190"/></g>
+    <g fill="url(#win)"><rect x="100" y="90" width="90" height="210"/><rect x="300" y="60" width="70" height="240"/><rect x="500" y="100" width="90" height="200"/><rect x="730" y="70" width="80" height="230"/><rect x="930" y="40" width="85" height="260"/><rect x="1115" y="110" width="85" height="190"/></g>
+  </svg>
+  <div class="wrap">
+  <h1>Rob Run calculator</h1>
+  <p>Mark your shipments and your base, and see the jail time the next Federal Raid hands you.</p>
+  <div class="clock" aria-live="off">
+    <div class="flap"><b id="cd">0</b><span>days</span></div>
+    <div class="flap"><b id="ch">00</b><span>hours</span></div>
+    <div class="flap"><b id="cm">00</b><span>minutes</span></div>
+    <div class="flap"><b id="cs">00</b><span>seconds</span></div>
+  </div>
+  <div class="row">
+    <label style="width:12em">Your server's raid day<select id="rday"></select></label>
+    <label style="width:12em">Raid time (your clock)<input id="rtime" type="time" value="18:00"></label>
+    <p id="rnext" style="margin:0 0 10px"></p>
+  </div>
+</div></header>
+
+<main class="band" style="padding-top:0"><div class="wrap">
+
+<section class="sheet" id="shipments">
+  <span class="tag"><kbd>1</kbd> Lenny's black market</span>
+  <h2>Shipments</h2>
+  <p class="note" style="max-width:70ch">Tap a shipment you've unlocked: everything before it in the chain gets marked too. Tap again to clear it and what comes after. Research you've paid for is seized at the raid and counts in full toward your sentence.</p>
+  <div class="chips" id="brs"></div>
+  <div class="row" style="margin-top:8px">
+    <label style="flex:1 1 220px">Find a shipment<input id="q" type="search" placeholder="e.g. DRM-14, Helipad, Body Armor"></label>
+    <button class="ghost" id="clr" type="button">Clear marks</button>
+  </div>
+  <div class="hits" id="hits"></div>
+  <div class="legend" id="leg1"></div>
+  <div class="ship">
+    <div class="view" id="view">
+      <div class="zoom"><button type="button" id="zo" aria-label="Zoom out">−</button><button type="button" id="zi" aria-label="Zoom in">+</button><button type="button" id="zf">Fit</button></div>
+      <svg id="tree" role="group" aria-label="Shipments tree"></svg>
+    </div>
+    <aside class="info" id="info" aria-live="polite"></aside>
+  </div>
+  <div class="tot">
+    <div>Unlocked<b id="sd">0 / 171</b></div>
+    <div>Research spent<b id="ss">$0</b></div>
+    <div>Whole tree<b id="sa">$0</b></div>
+  </div>
+</section>
+
+<section class="sheet" id="base">
+  <span class="tag"><kbd>2</kbd> Your base</span>
+  <h2>What you own</h2>
+  <p class="note">Black-market prices. Property, upgrades, security and vehicles count at 40% of the price. Bushes and cargo count in full.</p>
+  <div class="chips" id="bgs"></div>
+  <div class="row" style="margin-top:8px">
+    <label style="flex:1 1 220px">Find an item<input id="bq" type="search" placeholder="e.g. Safe, Fence, Royal"></label>
+    <button class="ghost" id="bclr" type="button">Clear base</button>
+  </div>
+  <div class="items" id="items"></div>
+  <div class="tot"><div>Base value<b id="bv">$0</b></div><div>Counts toward sentence<b id="bc">$0</b></div></div>
+</section>
+
+<section class="sheet" id="sentence">
+  <span class="tag"><kbd>3</kbd> Prison</span>
+  <h2>Your sentence at the raid</h2>
+  <div class="grid2">
+    <div>
+      <div class="fields">
+        <label>Laundered money ($)<input id="f-laund" type="number" min="0" step="10000"></label>
+        <label>Other property not listed ($)<input id="f-prop" type="number" min="0" step="10000"></label>
+        <label>Other cargo or bushes ($)<input id="f-cargo" type="number" min="0" step="10000"></label>
+        <label>Jail time you have now (years)<input id="f-cur" type="number" min="0" step="1"></label>
+      </div>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:14px;color:var(--ink)"><input id="f-lenny" type="checkbox"> Lenny's $1,000,000 debt is paid (+10 years, once)</label>
+      <table><thead><tr><th>Seized</th><th class="num">Value</th><th class="num">Counts</th></tr></thead><tbody id="srows"></tbody></table>
+    </div>
+    <div class="board">
+      <div><div class="big" id="years">0</div><div style="font-weight:600" id="yunit">years for this state</div></div>
+      <div class="meter" aria-hidden="true"><i id="mbar" style="width:0"></i></div>
+      <div class="kv" style="font-size:15px">
+        <dt>Counted assets</dt><dd id="o-tot"></dd>
+        <dt>To the next year</dt><dd id="o-next"></dd>
+        <dt>To the 40-year cap</dt><dd id="o-cap"></dd>
+        <dt>Character total after</dt><dd id="o-after"></dd>
+      </div>
+      <p class="note">Every $500,000 counted is 1 year, up to 40 years per state. Paying Lenny adds 10 on top. The lifetime cap is 1,200 years. You don't serve it: escape from prison and start again in a new state.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sheet" id="loss">
+  <span class="tag"><kbd>4</kbd> Inventory</span>
+  <h2>What you drop when you go down</h2>
+  <div class="row" style="margin-top:12px">
+    <label style="width:11em">Your role<select id="role"><option>Criminal</option><option>Civilian</option><option>Police Officer</option></select></label>
+    <label style="width:12em">What happens<select id="ev"><option value="killed">Killed</option><option value="arrested">Arrested</option><option value="surrendered">Surrendered</option></select></label>
+    <button id="add" type="button">Add item</button>
+    <button id="reset" class="ghost" type="button">Reset list</button>
+  </div>
+  <p id="rule" style="margin:12px 0 0;font-weight:600"></p>
+  <table class="stack"><thead><tr><th>Item</th><th>Where it is</th><th class="num">Value ($)</th><th>Result</th><th></th></tr></thead><tbody id="carry"></tbody></table>
+  <div class="tot"><div class="r">You lose<b id="tl">$0</b></div><div>You keep<b id="tk">$0</b></div></div>
+</section>
+
+<section class="sheet" id="raid">
+  <span class="tag"><kbd>5</kbd> Federal Raid</span>
+  <h2>What the weekly raid wipes</h2>
+  <div class="lists">
+    <div><h3 style="color:var(--red)">Seized every 7 days</h3><ul><li>Land plots, bases and everything on them</li><li>Vehicles and weapons</li><li>Cash and banked money</li><li>Shipment research</li></ul></div>
+    <div><h3 style="color:var(--cash)">Carries over</h3><ul><li>Cosmetics</li><li>Player name</li><li>Tutorial progress</li><li>Settings</li><li>Jail time you've built up</li></ul></div>
+  </div>
+  <p class="note">Some shipments only unlock once your total jail time is long enough. They show a red year count in the tree.</p>
+</section>
+</div></main>
+
+<footer class="band"><div class="wrap">
+  <p>Fan-made tool, not affiliated with Kefir. Shipment, price and formula data from the community calculator <a href="https://robruncalc.com/en/shipments/">robruncalc.com</a> (updated 5 December 2026), which credits robrun-wiki.com and in-game tooltips. Raid and drop rules: <a href="https://metaforge.app/rob-run/rob-run-weekly-wipe-what-resets-and-what-you-keep">MetaForge</a>, <a href="https://allthings.how/rob-run-what-happens-when-you-die-or-get-arrested/">Allthings.how</a>. The game is in early access, so check numbers in game.</p>
+</div></footer>
+
+<script>
+const NODES=[[0,174,482,-1,0,100000,0,0,[],"Settlement Title (district 1)","folder","settlement-title-district-1"],[0,238,482,-1,0,50000,0,0,[],"Land Plot Title (district 1)","doc","land-plot-title-district-1"],[0,302,482,-1,1,30000,0,0,[],"Sergeant's Badge","badge","sergeant-s-badge"],[0,174,386,0,1,500000,0,0,[],"Settlement Title (district 2)","folder","settlement-title-district-2"],[0,238,386,1,1,200000,0,0,[],"Land Plot Title (district 2)","doc","land-plot-title-district-2"],[0,302,290,2,2,200000,0,0,[],"Lieutenant's Badge","badge","lieutenant-s-badge"],[0,174,290,3,2,2000000,0,0,[],"Settlement Title (district 3)","folder","settlement-title-district-3"],[0,238,290,4,2,1000000,0,0,[],"Land Plot Title (district 3)","doc","land-plot-title-district-3"],[0,302,98,5,3,500000,0,0,[],"Captain's Badge","badge","captain-s-badge"],[1,110,1346,-1,3,2000000,0,0,[7],"Romanov R8","heli","romanov-r8"],[1,430,866,-1,1,50000,0,0,[],"Fukurou Tensa","car","fukurou-tensa"],[1,686,866,-1,1,50000,0,0,[],"Longhorn Van","car","longhorn-van"],[1,238,1058,10,2,100000,0,0,[],"Steering Rack","steering","steering-rack"],[1,302,962,10,1,30000,0,0,[],"ECU","ecu","ecu"],[1,366,1154,10,2,120000,0,0,[],"Intercooler","intercooler","intercooler"],[1,430,1058,10,2,200000,0,0,[],"Royal E","car","royal-e"],[1,686,1058,11,2,200000,0,0,[],"Longhorn Titan","pickup","longhorn-titan"],[1,750,962,11,1,20000,0,0,[],"Trunk Bags","trunkbag","trunk-bags"],[1,174,1154,12,2,100000,75,0,[],"Racing Rotor","disc","racing-rotor"],[1,238,1250,12,3,220000,0,0,[],"Reinforced Steering Rack","steering","reinforced-steering-rack"],[1,302,1154,13,2,160000,0,0,[],"Improved ECU","ecu","improved-ecu"],[1,366,1250,14,3,200000,0,0,[],"Improved Intercooler","intercooler","improved-intercooler"],[1,430,1250,15,3,500000,0,0,[],"Longhorn Wild","car","longhorn-wild"],[1,494,1154,15,2,110000,0,0,[],"Turbo Kit","turbo","turbo-kit"],[1,558,1250,16,3,500000,0,0,[],"Royal J","car","royal-j"],[1,622,1154,16,2,150000,0,0,[],"Cargo Rack","cargorack","cargo-rack"],[1,686,1250,16,3,200000,275,1,[],"Police Radio (car)","radio","police-radio-car"],[1,750,1154,17,2,130000,0,0,[],"Large Trunk Bags","trunkbag","large-trunk-bags"],[1,302,1250,20,3,260000,0,0,[],"High-performance ECU","ecu","high-performance-ecu"],[1,430,1346,22,3,2000000,0,0,[],"Buletti Soltempra","car","buletti-soltempra"],[1,494,1250,23,3,210000,0,0,[],"Improved Turbo Kit","turbo","improved-turbo-kit"],[1,622,1250,25,3,250000,0,0,[],"Reinforced Cargo Rack","cargorack","reinforced-cargo-rack"],[1,750,1250,27,3,220000,0,0,[],"Spacious Trunk Bags","trunkbag","spacious-trunk-bags"],[2,494,482,-1,1,25000,0,0,[],"Mesh Fence","fence","mesh-fence"],[2,558,482,-1,1,0,0,0,[],"Trailer","trailer","trailer"],[2,654,482,-1,1,5000,0,0,[],"Car Lift","lift","car-lift"],[2,750,482,-1,1,10000,0,0,[],"Electronic Fuse (protection 1)","fuse","electronic-fuse-protection-1"],[2,494,290,33,2,100000,0,0,[],"Metal Fence","fence","metal-fence"],[2,558,290,34,2,200000,0,0,[],"Small House","house","small-house"],[2,622,386,35,1,10000,0,0,[],"Car Garage","garage","car-garage"],[2,686,386,35,1,125000,0,0,[],"Workshop","workshop","workshop"],[2,750,290,36,2,150000,0,0,[],"Electronic Fuse (protection 3)","fuse","electronic-fuse-protection-3"],[2,814,386,36,2,25000,0,0,[],"Alarm System (owner only)","sensor","alarm-system-owner-only"],[2,878,386,36,1,15000,105,1,[],"Alarm System (whole location)","sensor","alarm-system-whole-location"],[2,494,98,37,3,200000,0,0,[],"Concrete Fence","fence","concrete-fence"],[2,622,290,39,2,40000,0,0,[],"Large Car Garage","garage","large-car-garage"],[2,686,290,40,1,130000,0,0,[],"Warehouse","warehouse","warehouse"],[2,750,98,41,3,500000,0,0,[],"Electronic Fuse (protection 5)","fuse","electronic-fuse-protection-5"],[2,814,290,42,2,50000,0,0,[],"Clan Alarm System","sensor","clan-alarm-system"],[2,622,98,45,2,200000,0,0,[],"Helipad","helipad","helipad"],[3,1038,482,-1,1,5000,0,0,[],"First Aid Cabinet","medbox","first-aid-cabinet"],[3,1102,482,-1,1,10000,0,0,[],"Banknote Counter","cash","banknote-counter-1"],[3,1166,482,-1,1,20000,0,0,[],"Contraband Workbench","crate","contraband-workbench"],[3,1294,482,-1,1,5000,0,0,[],"Cargo Workbench","crate","cargo-workbench"],[3,1422,482,-1,1,15000,0,0,[],"Small Nightstand","crate","small-nightstand"],[3,1486,482,-1,1,12000,0,0,[],"Small Rack","crate","small-rack"],[3,1614,482,-1,1,5000,0,0,[],"Collection Table","crate","collection-table"],[3,1102,290,51,2,50000,0,0,[],"Banknote Counter","cash","banknote-counter-2"],[3,1166,290,52,2,150000,0,0,[],"Toolbox","toolbox","toolbox-1"],[3,1230,386,52,1,15000,0,0,[],"Label Printer","device","label-printer-1"],[3,1294,386,53,1,20000,0,0,[],"Locksmith Tools","toolbox","locksmith-tools"],[3,1358,386,54,1,50000,0,0,[],"Small Safe","crate","small-safe"],[3,1422,290,54,2,30000,0,0,[],"Medium Nightstand","crate","medium-nightstand"],[3,1486,290,55,2,25000,0,0,[],"Medium Rack","crate","medium-rack"],[3,1550,386,55,1,40000,30,0,[],"Small Security Cabinet","crate","small-security-cabinet"],[3,1614,386,56,1,25000,0,0,[],"Additional Collection","panel","additional-collection"],[3,1102,98,57,3,150000,0,0,[],"Banknote Counter","cash","banknote-counter-3"],[3,1166,98,58,3,300000,0,0,[],"Toolbox","toolbox","toolbox-2"],[3,1230,98,59,3,75000,0,0,[],"Label Printer","device","label-printer-2"],[3,1294,290,60,2,45000,0,0,[],"Cargo Saw","saw","cargo-saw"],[3,1358,290,61,2,100000,0,0,[],"Medium Safe","crate","medium-safe"],[3,1422,98,62,3,50000,0,0,[],"Large Nightstand","crate","large-nightstand"],[3,1486,98,63,3,45000,0,0,[],"Large Rack","crate","large-rack"],[3,1550,290,64,2,90000,140,1,[],"Medium Security Cabinet","crate","medium-security-cabinet"],[3,1614,290,65,2,50000,0,0,[],"Special Collection","panel","special-collection"],[3,1294,98,69,3,100000,0,0,[],"Bench Vise","vise","bench-vise"],[3,1358,98,70,3,150000,0,0,[],"Large Safe","crate","large-safe"],[3,1550,98,73,3,130000,500,1,[],"Large Security Cabinet","crate","large-security-cabinet"],[3,1614,98,74,3,100000,0,0,[],"Unique Collection","panel","unique-collection"],[4,1070,866,-1,0,0,0,0,[],"DP-9 Mk1","pistol","dp-9-mk1"],[4,1262,866,-1,0,15000,0,0,[],"Harris 500 Mk1","shotgun","harris-500-mk1"],[4,1454,866,-1,0,15000,0,0,[],"MC-10 Mk1","smg","mc-10-mk1"],[4,1710,866,-1,1,25000,0,0,[],"KL-545 Mk1","rifle","kl-545-mk1"],[4,1006,962,79,1,25000,0,0,[],"DP-9 Mk2","pistol","dp-9-mk2"],[4,1070,962,79,2,100000,0,0,[],"LBR-44 Mk1","revolver","lbr-44-mk1"],[4,1262,962,80,2,160000,0,0,[],"ORDR-12 Mk1","shotgun","ordr-12-mk1"],[4,1326,962,80,1,30000,0,0,[],"Harris 500 Mk2","shotgun","harris-500-mk2"],[4,1390,962,81,1,15000,15,0,[],"CB45 Mk1","smg","cb45-mk1"],[4,1454,962,81,1,30000,0,0,[],"MC-10 Mk2","smg","mc-10-mk2"],[4,1518,962,81,2,160000,0,0,[],"JP-7 Mk1","smg","jp-7-mk1"],[4,1646,962,82,1,50000,0,0,[],"KL-545 Mk2","rifle","kl-545-mk2"],[4,1710,962,82,2,200000,0,0,[],"RC 5.56 Mk1","rifle","rc-5-56-mk1"],[4,1902,962,82,2,100000,180,1,[],"STAR-H Mk1","rifle","star-h-mk1"],[4,1070,1058,84,3,300000,0,0,[],"Vulture 50 Mk1","revolver","vulture-50-mk1"],[4,1134,1058,84,2,200000,0,0,[],"LBR-44 Mk2","revolver","lbr-44-mk2"],[4,1198,1058,85,2,320000,0,0,[],"ORDR-12 Mk2","rifle","ordr-12-mk2"],[4,1262,1058,85,3,400000,0,0,[],"TAG-12K Mk1","rifle","tag-12k-mk1"],[4,1326,1058,86,2,60000,0,0,[],"Harris 500 Mk3","shotgun","harris-500-mk3"],[4,1390,1058,87,1,30000,25,0,[],"CB45 Mk2","smg","cb45-mk2"],[4,1454,1058,88,2,60000,0,0,[],"MC-10 Mk3","smg","mc-10-mk3"],[4,1518,1058,89,3,400000,0,0,[],"AP Scalar Mk1","smg","ap-scalar-mk1"],[4,1582,1058,89,2,320000,0,0,[],"JP-7 Mk2","smg","jp-7-mk2"],[4,1646,1058,90,2,100000,0,0,[],"KL-545 Mk3","rifle","kl-545-mk3"],[4,1710,1058,91,3,400000,0,0,[],"SR Reaper Mk1","rifle","sr-reaper-mk1"],[4,1774,1058,91,2,400000,0,0,[],"RC 5.56 Mk2","rifle","rc-5-56-mk2"],[4,1838,1058,91,3,200000,950,1,[],"DRM-14 Mk1","rifle","drm-14-mk1"],[4,1902,1058,92,2,200000,190,1,[],"STAR-H Mk2","rifle","star-h-mk2"],[4,1070,1154,93,3,600000,0,0,[],"Vulture 50 Mk2","pistol","vulture-50-mk2"],[4,1198,1154,95,3,640000,0,0,[],"ORDR-12 Mk3","rifle","ordr-12-mk3"],[4,1262,1154,96,3,800000,0,0,[],"TAG-12K Mk2","rifle","tag-12k-mk2"],[4,1390,1154,98,2,60000,35,0,[],"CB45 Mk3","smg","cb45-mk3"],[4,1518,1154,100,3,800000,0,0,[],"AP Scalar Mk2","smg","ap-scalar-mk2"],[4,1582,1154,101,3,640000,0,0,[],"JP-7 Mk3","smg","jp-7-mk3"],[4,1710,1154,103,3,800000,0,0,[],"SR Reaper Mk2","rifle","sr-reaper-mk2"],[4,1774,1154,104,3,800000,0,0,[],"RC 5.56 Mk3","rifle","rc-5-56-mk3"],[4,1838,1154,105,3,400000,975,1,[],"DRM-14 Mk2","rifle","drm-14-mk2"],[4,1902,1154,106,3,400000,200,1,[],"STAR-H Mk3","rifle","star-h-mk3"],[4,1262,1250,109,3,1600000,0,0,[],"TAG-12K Mk3","rifle","tag-12k-mk3"],[4,1518,1250,111,3,1600000,0,0,[],"AP Scalar Mk3","smg","ap-scalar-mk3"],[4,1710,1250,113,3,1600000,0,0,[],"SR Reaper Mk3","rifle","sr-reaper-mk3"],[4,1838,1250,115,3,800000,1000,1,[],"DRM-14 Mk3","rifle","drm-14-mk3"],[5,1742,482,-1,1,150000,0,0,[],"Grow Room","blueprint","grow-room"],[5,1806,482,-1,1,160000,0,0,[],"Chemical Laboratory","blueprint","chemical-laboratory"],[5,1742,386,121,1,30000,0,0,[],"Grow Table","grow","grow-table"],[5,1806,386,122,1,10000,0,0,[],"Lab Table","lab","lab-table"],[5,1870,386,122,1,20000,0,0,[],"Chemical Reactor","lab","chemical-reactor-1"],[5,1742,290,123,1,100000,0,0,[],"Fan","fan","fan"],[5,1806,194,124,2,15000,335,1,[],"Laboratory Scales","gauge","laboratory-scales"],[5,1870,194,125,2,150000,0,0,[],"Chemical Reactor","lab","chemical-reactor-2"],[5,1934,290,125,1,10000,0,0,[],"Industrial Engine","engine","industrial-engine"],[5,1998,290,125,1,15000,0,0,[],"Industrial Freezer","freezer","industrial-freezer-1"],[5,1742,194,126,2,200000,0,0,[],"Water Pump","pump","water-pump"],[5,1870,98,128,3,350000,0,0,[],"Chemical Reactor","lab","chemical-reactor-3"],[5,1934,194,129,2,50000,0,0,[],"Industrial Thermometer","gauge","industrial-thermometer"],[5,1998,194,130,2,30000,0,0,[],"Industrial Freezer","freezer","industrial-freezer-2"],[5,2062,194,130,2,40000,0,0,[],"Improved Evaporator","canister","improved-evaporator"],[5,1742,98,131,3,500000,0,0,[],"UV Lamp","lamp","uv-lamp"],[5,1934,98,133,3,150000,0,0,[],"Chemical Converter","gauge","chemical-converter"],[5,1998,98,134,3,100000,0,0,[],"Industrial Freezer","freezer","industrial-freezer-3"],[5,2062,98,135,3,100000,0,0,[],"Quality Coolant","canister","quality-coolant"],[6,2094,866,-1,0,5000,0,0,[],"Light Body Armor","vest","light-body-armor"],[6,2158,866,-1,0,5000,0,0,[],"Sports Bag","bag","sports-bag-1"],[6,2222,866,-1,0,5000,0,0,[],"Utility Pouch","backpack","utility-pouch-1"],[6,2030,962,140,0,5000,0,0,[],"Steel Plate","armorplate","steel-plate"],[6,2094,962,140,1,15000,0,0,[],"Medium Body Armor","vest","medium-body-armor"],[6,2158,1058,141,2,35000,0,0,[],"Sports Bag","bag","sports-bag-2"],[6,2222,962,142,1,10000,0,0,[],"Utility Pouch","backpack","utility-pouch-2"],[6,2350,962,142,0,10000,0,0,[],"Painkillers","pills","painkillers-1"],[6,2030,1250,143,3,100000,225,1,[],"Steel Plate (Legendary)","armorplate","steel-plate-legendary"],[6,2094,1058,144,2,250000,0,0,[],"Assault Body Armor","vest","assault-body-armor"],[6,2158,1250,145,3,150000,0,0,[],"Sports Bag","bag","sports-bag-3"],[6,2222,1058,146,2,25000,0,0,[],"Utility Pouch","backpack","utility-pouch-3"],[6,2286,1058,146,1,25000,0,0,[],"Flash Grenade","grenade","flash-grenade"],[6,2350,1058,147,2,20000,0,0,[],"Painkillers","pills","painkillers-2"],[6,2414,1058,147,1,5000,5,0,[],"AFAK","medkit","afak"],[6,2094,1250,149,3,500000,0,0,[],"Heavy Body Armor","vest","heavy-body-armor"],[6,2222,1250,151,3,50000,0,0,[],"Utility Pouch","backpack","utility-pouch-4"],[6,2286,1154,152,2,75000,0,0,[],"Frag Grenade","grenade","frag-grenade"],[6,2350,1154,153,2,25000,0,0,[],"Injector","syringe","injector-1"],[6,2350,1250,158,3,50000,0,0,[],"Injector","syringe","injector-2"],[7,2254,482,-1,0,5000,0,0,[],"Action Camera","camera","action-camera-1"],[7,2382,482,-1,0,5000,0,0,[],"Lockpick","lockpick","lockpick"],[7,2510,482,-1,2,25000,60,0,[],"Police Radio","radio","police-radio"],[7,2190,290,160,2,50000,410,1,[],"Cargo Sheet","doc","cargo-sheet"],[7,2254,290,160,2,35000,0,0,[],"Action Camera","camera","action-camera-2"],[7,2318,290,160,2,25000,0,0,[],"Code Tablet","tablet","code-tablet"],[7,2382,386,161,2,50000,0,0,[],"Master Key","key","master-key"],[7,2446,386,161,2,100000,0,0,[],"Mini Drill","drill","mini-drill"],[7,2254,98,164,3,80000,0,0,[],"Action Camera","camera","action-camera-3"],[7,2318,194,165,2,50000,0,0,[],"USB Hacking Tool","usb","usb-hacking-tool"],[7,2318,98,169,3,100000,0,0,[],"Deposit Box Keys","keys","deposit-box-keys"]];
+const BASE=[["Trailer","home","realty",10000,"house","trailer",1],["Small House","home","realty",600000,"house","small_house",2],["Mansion","home","realty",1500000,"house","mansion",3],["Farm Fence","home","realty",600,"fence","farm_fence",0],["Mesh Fence","home","realty",15000,"fence","mesh_fence",1],["Metal Fence","home","realty",50000,"fence","metal_fence",2],["Concrete Fence","home","realty",500000,"fence","concrete_fence",3],["Car Garage","home","realty",25000,"build","car_garage",1],["Large Car Garage","home","realty",70000,"build","large_car_garage",2],["Car Lift","home","realty",10000,"build","car_lift",1],["Workshop","home","realty",75000,"build","workshop",1],["Warehouse","home","realty",100000,"build","warehouse",1],["Grow Room","home","realty",100000,"build","grow_room",1],["Chemical Laboratory","home","realty",110000,"build","chem_lab",1],["Helipad","home","realty",500000,"build","helipad",2],["Land Plot Title (district 1)","home","land",100000,"docs","plot_1",1],["Land Plot Title (district 2)","home","land",800000,"docs","plot_2",2],["Land Plot Title (district 3)","home","land",2000000,"docs","plot_3",3],["Settlement Title (district 1)","home","land",200000,"docs","settlement_1",1],["Settlement Title (district 2)","home","land",2000000,"docs","settlement_2",2],["Settlement Title (district 3)","home","land",6000000,"docs","settlement_3",3],["Cargo Workbench","furn","realty",15000,"work","cargo_workbench",1],["Contraband Workbench","furn","realty",20000,"work","contraband_workbench",1],["Collection Table","furn","realty",15000,"work","collection_table",1],["First Aid Cabinet","furn","realty",15000,"work","first_aid",1],["Grow Table","furn","realty",40000,"work","grow_table",1],["Lab Table","furn","realty",15000,"work","lab_table",1],["Chemical Reactor","furn","realty",40000,"work","reactor_1",1],["Chemical Reactor","furn","realty",300000,"work","reactor_2",2],["Chemical Reactor","furn","realty",700000,"work","reactor_3",3],["Small Rack","furn","realty",3500,"store","rack_s",1],["Medium Rack","furn","realty",26500,"store","rack_m",2],["Large Rack","furn","realty",46500,"store","rack_l",3],["Small Security Cabinet","furn","realty",30300,"store","cage_s",1],["Medium Security Cabinet","furn","realty",70000,"store","cage_m",2],["Large Security Cabinet","furn","realty",132000,"store","cage_l",3],["Small Nightstand","furn","realty",4000,"store","stand_s",1],["Medium Nightstand","furn","realty",29200,"store","stand_m",2],["Large Nightstand","furn","realty",45400,"store","stand_l",3],["Small Safe","furn","realty",32000,"store","safe_s",1],["Medium Safe","furn","realty",68000,"store","safe_m",2],["Large Safe","furn","realty",127000,"store","safe_l",3],["Locksmith Tools","upg","upgrades",15000,"open","locksmith",1],["Cargo Saw","upg","upgrades",41000,"open","cargo_saw",2],["Bench Vise","upg","upgrades",250000,"open","vise",3],["Label Printer","upg","upgrades",30000,"exch","printer_1",1],["Label Printer","upg","upgrades",null,"exch","printer_3",3],["Toolbox","upg","upgrades",200000,"exch","toolbox_2",2],["Toolbox","upg","upgrades",400000,"exch","toolbox_3",3],["Banknote Counter","upg","upgrades",30000,"cash","counter_1",1],["Banknote Counter","upg","upgrades",65000,"cash","counter_2",2],["Banknote Counter","upg","upgrades",150000,"cash","counter_3",3],["Additional Collection","upg","upgrades",34000,"coll","collection_1",1],["Special Collection","upg","upgrades",100000,"coll","collection_2",2],["Unique Collection","upg","upgrades",250000,"coll","collection_3",3],["Fan","upg","upgrades",25000,"grow","fan",1],["Water Pump","upg","upgrades",70000,"grow","water_pump",2],["UV Lamp","upg","upgrades",250000,"grow","uv_lamp",3],["Laboratory Scales","upg","upgrades",15000,"lab","lab_scales",2],["Industrial Engine","upg","upgrades",20000,"lab","engine",1],["Industrial Freezer","upg","upgrades",20000,"lab","freezer_1",1],["Industrial Freezer","upg","upgrades",90000,"lab","freezer_2",2],["Industrial Freezer","upg","upgrades",250000,"lab","freezer_3",3],["Improved Evaporator","upg","upgrades",100000,"lab","evaporator",2],["Industrial Thermometer","upg","upgrades",120000,"lab","thermometer",2],["Quality Coolant","upg","upgrades",250000,"lab","coolant",3],["Chemical Converter","upg","upgrades",300000,"lab","converter",3],["Longhorn Van","car","vehicles",180000,"cars","longhorn_van",1],["Fukurou Tensa","car","vehicles",200000,"cars","fukurou_tensa",1],["Longhorn Titan","car","vehicles",900000,"cars","longhorn_titan",2],["Royal E","car","vehicles",1000000,"cars","royal_e",2],["Royal J","car","vehicles",4000000,"cars","royal_j",3],["Longhorn Wild","car","vehicles",4500000,"cars","longhorn_wild",3],["Buletti Soltempra","car","vehicles",10000000,"cars","buletti",3],["Romanov R8","car","vehicles",10000000,"cars","romanov_r8",3],["ECU","car","upgrades",14000,"tune","ecu_1",1],["Improved ECU","car","upgrades",75000,"tune","ecu_2",2],["High-performance ECU","car","upgrades",330000,"tune","ecu_3",3],["Turbo Kit","car","upgrades",79500,"tune","turbo_1",2],["Improved Turbo Kit","car","upgrades",238000,"tune","turbo_2",3],["Intercooler","car","upgrades",72000,"tune","intercooler_1",2],["Improved Intercooler","car","upgrades",270000,"tune","intercooler_2",3],["Steering Rack","car","upgrades",68000,"tune","steering_1",2],["Reinforced Steering Rack","car","upgrades",270000,"tune","steering_2",3],["Racing Rotor","car","upgrades",61500,"tune","racing_rotor",2],["Trunk Bags","car","upgrades",1200,"tune","trunk_1",1],["Large Trunk Bags","car","upgrades",70500,"tune","trunk_2",2],["Spacious Trunk Bags","car","upgrades",270000,"tune","trunk_3",3],["Cargo Rack","car","upgrades",86500,"tune","cargo_rack_1",2],["Reinforced Cargo Rack","car","upgrades",350000,"tune","cargo_rack_2",3],["Police Radio (car)","car","upgrades",300000,"tune","police_radio",3],["Electronic Fuse (protection 1)","def","fuses",20000,"fuse","fuse_1",1],["Electronic Fuse (protection 3)","def","fuses",100000,"fuse","fuse_2",2],["Electronic Fuse (protection 5)","def","fuses",250000,"fuse","fuse_3",3],["Alarm System (whole location)","def","upgrades",30000,"alarm","alarm_location",1],["Alarm System (owner only)","def","upgrades",60000,"alarm","alarm_owner",2],["Clan Alarm System","def","upgrades",200000,"alarm","alarm_clan",2],["Growing Bush","cargo","bushes",20000,"bush","bush_growing_1",1],["Growing Bush","cargo","bushes",30000,"bush","bush_growing_2",2],["Growing Bush","cargo","bushes",40000,"bush","bush_growing_3",3],["Mature Bush","cargo","bushes",30000,"bush","bush_mature_1",1],["Mature Bush","cargo","bushes",45000,"bush","bush_mature_2",2],["Mature Bush","cargo","bushes",60000,"bush","bush_mature_3",3],["Collection Crate","cargo","containers",50000,"goods","collection_crate",1],["Rare Collection Crate","cargo","containers",150000,"goods","rare_collection_crate",2],["Unique Collection Crate","cargo","containers",500000,"goods","unique_collection_crate",3],["Golden Statue","cargo","containers",250000,"goods","golden_statue",3],["Portable Safe","cargo","containers",100000,"goods","portable_safe",2],["Expensive Safe","cargo","containers",200000,"goods","expensive_safe",3],["Valuable Cargo","cargo","containers",150000,"goods","valuable_cargo",3],["Bank Money Bag","cargo","containers",60000,"goods","bank_money_bag",3],["Powder Bag","cargo","containers",25000,"goods","powder_bag",1],["Pure Powder Bag","cargo","containers",40000,"goods","pure_powder_bag",2],["Perfect Powder Bag","cargo","containers",60000,"goods","perfect_powder_bag",3],["Contraband Cargo","cargo","containers",10000,"goods","contraband_cargo",1],["Premium Cargo","cargo","containers",35000,"goods","premium_cargo",2],["Rarity Cargo","cargo","containers",40000,"goods","rarity_cargo",3],["Suitcase (white, blue or red)","cargo","containers",25000,"goods","suitcase",1],["Reagent Canisters","cargo","containers",20000,"goods","reagent_canisters",1],["Quality Reagents","cargo","containers",30000,"goods","quality_reagents",2],["Crystalline Concentrate","cargo","containers",10000,"goods","soft_crystal_1",1],["Crystalline Concentrate","cargo","containers",15000,"goods","soft_crystal_2",2],["Crystalline Concentrate","cargo","containers",25000,"goods","soft_crystal_3",3],["Hard Crystals","cargo","containers",30000,"goods","hard_crystal_1",1],["Hard Crystals","cargo","containers",45000,"goods","hard_crystal_2",2],["Hard Crystals","cargo","containers",75000,"goods","hard_crystal_3",3],["Weapon Parts Box","cargo","containers",25000,"goods","weapon_parts_1",1],["Weapon Parts Box","cargo","containers",40000,"goods","weapon_parts_2",2],["Weapon Parts Box","cargo","containers",120000,"goods","weapon_parts_3",3]];
+
+{
+const $=id=>document.getElementById(id);
+const KEY='robrun-calc-v1';
+const BR=[['Documents',238,1],['Vehicles',430,0],['Construction',654,1],['Furniture',1166,1],['Weapons',1454,0],['Production',1806,1],['Equipment',2094,0],['Gadgets',2382,1]];
+const SPINE=632,BUP=527,BDN=739,H=27;
+const GROUPS={home:'House and plot',furn:'Furniture',upg:'Upgrades',car:'Vehicles',def:'Security',cargo:'Bushes and cargo'};
+const COEF={laundered:100,containers:100,bushes:100,land:40,realty:40,upgrades:40,fuses:40,vehicles:40};
+const ROMAN=['','I','II','III'];
+const RAR=['Common','Uncommon','Epic','Legendary','Exotic'];
+const EXO=/^(Romanov R8|Buletti Soltempra)$/;
+const rar=(t,n)=>EXO.test(n)?4:t;
+const FAM={car:'car',pickup:'car',heli:'heli',pistol:'gun',revolver:'gun',smg:'gun',rifle:'gun',shotgun:'gun',grenade:'gun',
+ doc:'doc',folder:'doc',badge:'badge',blueprint:'doc',house:'house',trailer:'house',garage:'house',workshop:'house',warehouse:'house',helipad:'house',lift:'house',fence:'fence',
+ crate:'box',toolbox:'box',cash:'cash',medbox:'box',saw:'box',vise:'box',panel:'box',vest:'armor',armorplate:'armor',bag:'bag',backpack:'bag',trunkbag:'bag',
+ medkit:'med',pills:'med',syringe:'med',lab:'flask',gauge:'flask',freezer:'flask',canister:'flask',grow:'flask',fan:'flask',pump:'flask',lamp:'flask',engine:'gear',
+ ecu:'chip',intercooler:'gear',turbo:'gear',steering:'gear',cargorack:'gear',disc:'gear',radio:'radio',device:'radio',camera:'radio',tablet:'radio',usb:'chip',sensor:'radio',fuse:'chip',
+ key:'key',keys:'key',lockpick:'key',drill:'key'};
+const OWN=new Set(["pistol", "revolver", "smg", "rifle", "shotgun", "grenade", "pickup", "folder", "blueprint", "garage", "trailer", "helipad", "lift", "toolbox", "crate", "armorplate", "backpack", "pills", "syringe", "gauge", "freezer", "canister", "grow", "fan", "pump", "lamp", "steering", "disc", "camera", "tablet", "usb", "sensor", "lockpick", "drill", "trunkbag", "turbo"]);
+const SUBI={house:'house',fence:'fence',build:'garage',docs:'doc',work:'toolbox',store:'crate',open:'key',exch:'cash',cash:'cash',coll:'box',grow:'grow',lab:'flask',cars:'car',tune:'gear',fuse:'chip',alarm:'sensor',bush:'grow',goods:'box'};
+const DEF_ITEMS=[{n:'Jewellery haul',w:'bag',v:12000},{n:'Cash stack',w:'bag',v:5000},{n:'Pistol',w:'equip',v:2500},{n:'Lockpick kit',w:'equip',v:800}];
+let S={rday:5,rtime:'18:00',done:[],base:{},laund:0,prop:0,cargo:0,cur:0,lenny:false,role:'Criminal',ev:'killed',items:DEF_ITEMS.map(o=>({...o})),zoom:0,pics:{}};
+try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&typeof s==='object')S={...S,...s}}catch(e){}
+if(!Array.isArray(S.done))S.done=[];if(!S.base||typeof S.base!=='object')S.base={};if(!Array.isArray(S.items))S.items=[];if(!S.pics||typeof S.pics!=='object')S.pics={};
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const money=n=>'$'+Math.round(n).toLocaleString('en-US');
+const short=n=>n>=1e6?'$'+(+(n/1e6).toFixed(2))+'M':n>=1e3?'$'+(+(n/1e3).toFixed(1))+'k':'$'+n;
+const num=v=>Math.max(0,parseFloat(v)||0);
+const yrs=n=>n+(n===1?' year':' years');
+
+/* nodes: [branch,x,y,parent,tier,cost,jail,hidden,requires,name,type] */
+const N=NODES.map((a,i)=>({i,b:a[0],x:a[1],y:a[2],p:a[3],t:a[4],c:a[5]||0,j:a[6]||0,v:a[7],r:a[8]||[],n:a[9],f:OWN.has(a[10])?a[10]:FAM[a[10]]||'box',s:a[11]}));
+const kids=N.map(()=>[]);N.forEach(o=>{if(o.p>=0)kids[o.p].push(o.i);o.r.forEach(r=>kids[r].push(o.i))});
+let done=new Set(S.done.filter(i=>N[i]));
+const needs=i=>{const o=N[i],a=[];if(o.p>=0)a.push(o.p);return a.concat(o.r)};
+function chainUp(i,set=new Set()){if(set.has(i))return set;set.add(i);needs(i).forEach(k=>chainUp(k,set));return set}
+function chainDown(i,set=new Set()){if(set.has(i))return set;set.add(i);kids[i].forEach(k=>chainDown(k,set));return set}
+const avail=i=>needs(i).every(k=>done.has(k));
+const research=()=>[...done].reduce((s,i)=>s+N[i].c,0);
+
+/* raid clock */
+const DAYS=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+$('rday').innerHTML=DAYS.map((d,i)=>`<option value="${i}">${d}</option>`).join('');
+$('rday').value=S.rday;$('rtime').value=S.rtime;
+function nextRaid(){const [h,m]=(S.rtime||'18:00').split(':').map(Number),now=new Date(),t=new Date(now);t.setHours(h||0,m||0,0,0);t.setDate(t.getDate()+((S.rday-now.getDay()+7)%7));if(t<=now)t.setDate(t.getDate()+7);return t}
+const p2=n=>String(n).padStart(2,'0');
+function tick(){const t=nextRaid(),s=Math.floor((t-new Date())/1000);
+  $('cd').textContent=Math.floor(s/86400);$('ch').textContent=p2(Math.floor(s/3600)%24);$('cm').textContent=p2(Math.floor(s/60)%60);$('cs').textContent=p2(s%60);
+  $('hraid').textContent='Federal Raid '+t.toLocaleString(undefined,{weekday:'short',hour:'2-digit',minute:'2-digit'});
+  $('rnext').textContent='Next raid: '+t.toLocaleString(undefined,{weekday:'long',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}
+$('rday').addEventListener('change',e=>{S.rday=+e.target.value;save();tick()});
+$('rtime').addEventListener('change',e=>{S.rtime=e.target.value;save();tick()});
+tick();setInterval(tick,1000);
+
+/* your own pictures */
+const pic=k=>S.pics[k]||'';
+function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),4000)}
+function upload(key,done){const f=document.createElement('input');f.type='file';f.accept='image/*';
+  f.addEventListener('change',()=>{const file=f.files[0];if(!file)return;const url=URL.createObjectURL(file),img=new Image();
+    img.onload=()=>{const c=document.createElement('canvas'),z=128;c.width=c.height=z;const m=Math.min(img.width,img.height);
+      c.getContext('2d').drawImage(img,(img.width-m)/2,(img.height-m)/2,m,m,0,0,z,z);URL.revokeObjectURL(url);
+      let d=c.toDataURL('image/webp',.82);if(!d.startsWith('data:image/webp'))d=c.toDataURL('image/jpeg',.82);
+      const old=S.pics[key];S.pics[key]=d;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){if(old)S.pics[key]=old;else delete S.pics[key];toast('Your browser is out of room for pictures. Remove a few and try again.')}
+      done()};
+    img.onerror=()=>{URL.revokeObjectURL(url);toast('Couldn’t open that image.')};img.src=url});
+  f.click()}
+/* tree */
+const ICONS=`<defs>
+<clipPath id="tc"><rect x="-25" y="-25" width="50" height="50" rx="3"/></clipPath>
+<symbol id="i-pistol" viewBox="0 0 24 24"><path fill="currentColor" d="M3 7h15l1 2h2v3h-8l-1 2H9l-1 6H4l1-6H3z"/></symbol><symbol id="i-revolver" viewBox="0 0 24 24"><path fill="currentColor" d="M2 8h11l2-2h4v6h-5l-1 2h-3l-2 6H4l2-6H2zm12 0v2h3V8z"/></symbol><symbol id="i-smg" viewBox="0 0 24 24"><path fill="currentColor" d="M2 9h17l3 2v2h-9v2h-2l-1 6H7l1-6H6v4H4v-4H2z"/></symbol><symbol id="i-rifle" viewBox="0 0 24 24"><path fill="currentColor" d="M1 10h20l2 1v2h-9l-1 1H9l-2 3H3l2-3H1zm7-3h6v2H8z"/></symbol><symbol id="i-shotgun" viewBox="0 0 24 24"><path fill="currentColor" d="M1 9h22v2H11v2H8l-3 4H2l3-4H1zm11 3h7v2h-7z"/></symbol><symbol id="i-grenade" viewBox="0 0 24 24"><path fill="currentColor" d="M10 2h4v3h-4zm4 1h4v2h-4zm-2 3a7 7 0 110 14 7 7 0 010-14z"/></symbol><symbol id="i-pickup" viewBox="0 0 24 24"><path fill="currentColor" d="M2 10h9V6h7l3 4h1v6h-2a2 2 0 01-4 0H9a2 2 0 01-4 0H2z"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path fill="currentColor" d="M2 5h7l2 2h11v13H2z"/></symbol><symbol id="i-blueprint" viewBox="0 0 24 24"><path fill="currentColor" d="M3 3h18v18H3zm2 2v6h6V5zm8 0v6h6V5zm-8 8v6h6v-6zm8 0v6h6v-6z"/></symbol><symbol id="i-garage" viewBox="0 0 24 24"><path fill="currentColor" d="M2 10l10-7 10 7v11h-3v-9H5v9H2zm5 4h10v2H7zm0 3h10v2H7z"/></symbol><symbol id="i-trailer" viewBox="0 0 24 24"><path fill="currentColor" d="M2 7h16v10h4v2h-7a2 2 0 01-4 0H2zm3 3v3h4v-3z"/></symbol><symbol id="i-helipad" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 110 20 10 10 0 010-20zM8 7v10h2v-4h4v4h2V7h-2v4h-4V7z"/></symbol><symbol id="i-lift" viewBox="0 0 24 24"><path fill="currentColor" d="M3 3h3v18H3zm15 0h3v18h-3zM6 12h12v2H6zm2-4h8l1 3H7z"/></symbol><symbol id="i-toolbox" viewBox="0 0 24 24"><path fill="currentColor" d="M8 3h8v4h5v13H3V7h5zm2 2v2h4V5zM3 12h18v2H3z"/></symbol><symbol id="i-crate" viewBox="0 0 24 24"><path fill="currentColor" d="M3 3h18v16h-2v2h-3v-2H8v2H5v-2H3zm9 4a4 4 0 100 8 4 4 0 000-8z"/></symbol><symbol id="i-armorplate" viewBox="0 0 24 24"><path fill="currentColor" d="M5 3h14v9c0 5-4 8-7 9-3-1-7-4-7-9z"/></symbol><symbol id="i-backpack" viewBox="0 0 24 24"><path fill="currentColor" d="M9 2h6v3h1a4 4 0 014 4v13H4V9a4 4 0 014-4h1zm-1 11v5h8v-5z"/></symbol><symbol id="i-pills" viewBox="0 0 24 24"><path fill="currentColor" d="M8 3a5 5 0 017 0l6 6a5 5 0 01-7 7l-6-6a5 5 0 010-7z"/></symbol><symbol id="i-syringe" viewBox="0 0 24 24"><path fill="currentColor" d="M18 2l4 4-2 2-1-1-2 2 1 1-9 9H5v-4l9-9 1 1 2-2-1-1z"/></symbol><symbol id="i-gauge" viewBox="0 0 24 24"><path fill="currentColor" d="M12 4a10 10 0 0110 10v3H2v-3A10 10 0 0112 4zm4 4l-5 6 2 1z"/></symbol><symbol id="i-freezer" viewBox="0 0 24 24"><path fill="currentColor" d="M5 2h14v20H5zm2 2v5h10V4zm0 7v9h10v-9zM8 5h2v3H8zm0 7h2v4H8z"/></symbol><symbol id="i-canister" viewBox="0 0 24 24"><path fill="currentColor" d="M8 2h8v3h1a2 2 0 012 2v15H5V7a2 2 0 012-2h1z"/></symbol><symbol id="i-grow" viewBox="0 0 24 24"><path fill="currentColor" d="M11 21v-7C6 14 3 11 3 6c5 0 8 3 8 7 0-6 4-9 10-9 0 6-4 9-8 9v7z"/></symbol><symbol id="i-fan" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 110 20 10 10 0 010-20zm0 3c-2 0-3 2-2 5 2 0 3-2 2-5zm7 7c0-2-2-3-5-2 0 2 2 3 5 2zm-7 7c2 0 3-2 2-5-2 0-3 2-2 5zm-7-7c0 2 2 3 5 2 0-2-2-3-5-2z"/></symbol><symbol id="i-pump" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2c4 6 7 9 7 13a7 7 0 01-14 0c0-4 3-7 7-13z"/></symbol><symbol id="i-lamp" viewBox="0 0 24 24"><path fill="currentColor" d="M9 2h6l4 9H5zm2 10h2v6h4v4H7v-4h4z"/></symbol><symbol id="i-steering" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 110 20 10 10 0 010-20zm0 3a7 7 0 00-6.9 6h13.8A7 7 0 0012 5zm-1 8H5.1a7 7 0 005.9 5.9zm2 0v5.9a7 7 0 005.9-5.9z"/></symbol><symbol id="i-disc" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 110 20 10 10 0 010-20zm0 7a3 3 0 100 6 3 3 0 000-6z"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path fill="currentColor" d="M3 7h4l2-3h6l2 3h4v13H3zm9 3a4 4 0 100 8 4 4 0 000-8z"/></symbol><symbol id="i-tablet" viewBox="0 0 24 24"><path fill="currentColor" d="M5 2h14v20H5zm2 2v14h10V4z"/></symbol><symbol id="i-usb" viewBox="0 0 24 24"><path fill="currentColor" d="M9 2h6v6h2v14H7V8h2zm1 2v2h1V4zm3 0v2h1V4z"/></symbol><symbol id="i-sensor" viewBox="0 0 24 24"><path fill="currentColor" d="M12 10a3 3 0 110 6 3 3 0 010-6zM5 6a10 10 0 0114 0l-2 2a7 7 0 00-10 0z"/></symbol><symbol id="i-lockpick" viewBox="0 0 24 24"><path fill="currentColor" d="M2 20L14 8l2 2L4 22zM15 2h2v4h4v2h-6z"/></symbol><symbol id="i-drill" viewBox="0 0 24 24"><path fill="currentColor" d="M2 8h12l2 2h6v2h-6l-2 2h-3l-1 8H6l1-8H2z"/></symbol><symbol id="i-trunkbag" viewBox="0 0 24 24"><path fill="currentColor" d="M4 8h16v12H4zm4-4h8v4h-2V6h-4v2H8z"/></symbol><symbol id="i-turbo" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 110 20 10 10 0 010-20zm0 3c-2 0-3 2-2 5 2 0 3-2 2-5zm7 7c0-2-2-3-5-2 0 2 2 3 5 2zm-7 7c2 0 3-2 2-5-2 0-3 2-2 5zm-7-7c0 2 2 3 5 2 0-2-2-3-5-2z"/></symbol>
+<symbol id="i-car" viewBox="0 0 24 24"><path fill="currentColor" d="M5 11l2-5h10l2 5h1a1 1 0 011 1v4h-2a2 2 0 01-4 0H9a2 2 0 01-4 0H3v-4a1 1 0 011-1zm3-3.5L7 10h10l-1-2.5z"/></symbol>
+<symbol id="i-heli" viewBox="0 0 24 24"><path fill="currentColor" d="M2 5h20v2h-9v2h1a6 6 0 016 5v1H7a4 4 0 01-4-4V9h2l1 2h5V7H2zM8 17h10v2H8z"/></symbol>
+<symbol id="i-gun" viewBox="0 0 24 24"><path fill="currentColor" d="M2 8h18l2 2v2h-8l-1 2h-3l-1 5H5l1-5-4-1z"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path fill="currentColor" d="M6 2h9l4 4v16H6zm3 8v2h7v-2zm0 4v2h7v-2z"/></symbol>
+<symbol id="i-badge" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2l3 3h4v4l3 3-3 3v4h-4l-3 3-3-3H5v-4l-3-3 3-3V5h4z"/></symbol>
+<symbol id="i-house" viewBox="0 0 24 24"><path fill="currentColor" d="M12 3l10 8h-3v10h-5v-6h-4v6H5V11H2z"/></symbol>
+<symbol id="i-fence" viewBox="0 0 24 24"><path fill="currentColor" d="M3 6l2-3 2 3v15H3zm7 0l2-3 2 3v15h-4zm7 0l2-3 2 3v15h-4zM2 9h20v2H2zm0 6h20v2H2z"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24"><path fill="currentColor" d="M3 7l9-4 9 4v10l-9 4-9-4zm9 2L6 6.5 12 4l6 2.5z"/></symbol>
+<symbol id="i-cash" viewBox="0 0 24 24"><path fill="currentColor" d="M2 6h20v12H2zm10 3a3 3 0 100 6 3 3 0 000-6z"/></symbol>
+<symbol id="i-armor" viewBox="0 0 24 24"><path fill="currentColor" d="M7 2h3a2 2 0 004 0h3l3 4v15H4V6z"/></symbol>
+<symbol id="i-bag" viewBox="0 0 24 24"><path fill="currentColor" d="M8 6a4 4 0 018 0h3l1 15H4L5 6zm2 0h4a2 2 0 00-4 0z"/></symbol>
+<symbol id="i-med" viewBox="0 0 24 24"><path fill="currentColor" d="M3 6h18v15H3zm7 3v3H7v3h3v3h4v-3h3v-3h-3V9z"/></symbol>
+<symbol id="i-flask" viewBox="0 0 24 24"><path fill="currentColor" d="M9 2h6v2h-1v5l6 10a2 2 0 01-2 3H6a2 2 0 01-2-3l6-10V4H9z"/></symbol>
+<symbol id="i-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M10 2h4l1 3 3-1 2 3-2 2 1 3-3 1-1 3h-4l-1-3-3-1 1-3-2-2 2-3 3 1zm2 7a3 3 0 100 6 3 3 0 000-6z"/></symbol>
+<symbol id="i-chip" viewBox="0 0 24 24"><path fill="currentColor" d="M7 5h10v14H7zm-4 2h3v2H3zm0 4h3v2H3zm0 4h3v2H3zm15-8h3v2h-3zm0 4h3v2h-3zm0 4h3v2h-3z"/></symbol>
+<symbol id="i-radio" viewBox="0 0 24 24"><path fill="currentColor" d="M15 1h2v6h3v15H4V7h11zM7 10v4h10v-4zm0 6v2h4v-2z"/></symbol>
+<symbol id="i-key" viewBox="0 0 24 24"><path fill="currentColor" d="M7 4a5 5 0 014.9 6H22v4h-3v3h-3v-3h-4.1A5 5 0 117 4zm0 3a2 2 0 100 4 2 2 0 000-4z"/></symbol>
+</defs>`;
+const svg=$('tree'),VW=2600,VH=1420,OX=40,OY=50;
+function lines(){
+  let d='';
+  N.forEach(o=>{const up=o.y<SPINE,on=done.has(o.i);
+    if(o.p>=0){const q=N[o.p],my=(o.y+q.y)/2;d+=`<path class="ln${on?' on':''}" d="M${q.x} ${q.y}V${my}H${o.x}V${o.y}"/>`}
+    else{const bx=BR[o.b][1],by=up?BUP:BDN;d+=`<path class="ln${on?' on':''}" d="M${o.x} ${o.y}V${by}H${bx}V${SPINE}"/>`}});
+  return d}
+function tiles(){
+  return N.map(o=>`<g class="nd r${rar(o.t,o.n)}" data-i="${o.i}" tabindex="0" role="button" transform="translate(${o.x} ${o.y})"><rect class="t" x="-${H}" y="-${H}" width="54" height="54" rx="4"/>${pic('s:'+o.s)?`<image href="${pic('s:'+o.s)}" x="-25" y="-25" width="50" height="50" preserveAspectRatio="xMidYMid slice" clip-path="url(#tc)"/>`:`<use href="#i-${o.f}" x="-15" y="-15" width="30" height="30"/>`}${o.t?`<text class="tr" x="-23" y="-12">${ROMAN[o.t]}</text>`:''}${o.v?'<text class="q" x="14" y="-8">?</text>':''}<g class="ck"><circle cx="20" cy="20" r="9" fill="#fff"/><path d="M15.5 20l3 3 5.5-6" stroke="#12161c" stroke-width="2.5" fill="none"/></g>${o.j?`<text class="jl" x="0" y="${H+15}" text-anchor="middle">${o.j}y</text>`:''}</g>`).join('')}
+function frame(){
+  const spine=`<path class="ln" style="stroke:#46505c;stroke-width:5" d="M110 ${SPINE}H2520"/>`;
+  const labels=BR.map(([n,x,up])=>`<g transform="translate(${x} ${SPINE})"><rect x="-70" y="-22" width="140" height="44" fill="#0d1015" stroke="#46505c" stroke-width="2"/><text class="bl" text-anchor="middle" y="8" style="font-size:15px">${n}</text></g>`).join('');
+  const lenny=`<g transform="translate(910 ${SPINE})"><rect x="-80" y="-74" width="160" height="148" fill="#14181f" stroke="var(--cash)" stroke-width="3"/><text class="bl" text-anchor="middle" y="-34" style="fill:var(--cash)">LENNY</text><text text-anchor="middle" y="-8" style="font:600 15px Chakra Petch;fill:#9aa4af">black market</text><text id="ld" text-anchor="middle" y="24" style="font:400 18px Bungee;fill:#eef2f5"></text><text id="ls" text-anchor="middle" y="52" style="font:600 16px Chakra Petch;fill:var(--cash)"></text></g>`;
+  return spine+labels+lenny}
+let sel=-1,hit=new Set();
+function drawTree(){
+  svg.setAttribute('viewBox',`${OX} ${OY} ${VW} ${VH}`);
+  svg.innerHTML=ICONS+`<g id="gl">${lines()}</g>`+frame()+tiles();
+  paint()}
+function paint(){
+  svg.querySelector('#gl').innerHTML=lines();
+  svg.querySelectorAll('.nd').forEach(g=>{const i=+g.dataset.i,on=done.has(i);g.classList.toggle('on',on);g.classList.toggle('av',!on&&avail(i));g.classList.toggle('sel',i===sel);g.classList.toggle('hit',hit.has(i));
+    g.setAttribute('aria-label',`${N[i].n}, ${on?'unlocked':avail(i)?'can unlock':'locked'}, research ${money(N[i].c)}`);g.setAttribute('aria-pressed',on)});
+  const r=research();
+  $('sd').textContent=done.size+' / '+N.length;$('ss').textContent=money(r);
+  $('ld').textContent=done.size+' of '+N.length;$('ls').textContent='spent '+short(r);
+  S.done=[...done];save();info(sel);sentence()}
+$('sa').textContent=money(N.reduce((s,o)=>s+o.c,0));
+function info(i){
+  const el=$('info');
+  if(i<0){el.innerHTML=`<h3>Pick a shipment</h3><p class="note" style="margin:0">Hover or tap a tile to see its price and what it needs. Roman numerals are the settlement level. A red year count is the jail time needed to unlock it. A yellow “?” means the game hides it until then.</p><p class="note" style="margin:0">Pick one to add your own screenshot from the game: it replaces the icon on the tile.</p><p class="note">Colour is the class. Bright tiles are ready to unlock, faded ones are locked, a white tick means unlocked.</p>`;return}
+  const o=N[i],on=done.has(i),up=[...chainUp(i)].filter(k=>!done.has(k)),cost=up.reduce((s,k)=>s+N[k].c,0),cur=num(S.cur);
+  el.innerHTML=`<div class="row" style="gap:6px"><span class="pill r${rar(o.t,o.n)}" style="color:var(--rc)">${RAR[rar(o.t,o.n)]}</span><span class="pill" style="color:${on?'#fff':avail(i)?'#d9e1ea':'#7c8794'}">${on?'Unlocked':avail(i)?'Can unlock':'Locked'}</span></div>
+  <h3>${esc(o.n)}</h3>
+  <dl class="kv"><dt>Branch</dt><dd>${BR[o.b][0]}</dd><dt>Settlement</dt><dd>${o.t?'Level '+ROMAN[o.t]:'Any'}</dd><dt>Research</dt><dd>${money(o.c)}</dd>
+  ${o.j?`<dt>Jail time needed</dt><dd style="color:${cur>=o.j?'var(--cash)':'var(--red)'}">${yrs(o.j)}</dd>`:''}
+  ${!on&&up.length>1?`<dt>To reach it</dt><dd>${up.length} shipments, ${money(cost)}</dd>`:''}
+  ${o.p>=0?`<dt>After</dt><dd>${esc(N[o.p].n)}</dd>`:''}${o.r.map(r=>`<dt>Also needs</dt><dd>${esc(N[r].n)}</dd>`).join('')}</dl>
+  ${o.v?'<p class="note" style="margin:0">Shown as “?” in the game until your sentence is long enough.</p>':''}
+  ${pic('s:'+o.s)?`<img class="shot" src="${pic('s:'+o.s)}" alt="Your screenshot of ${esc(o.n)}">`:''}
+  <div class="row" style="gap:8px"><button type="button" class="ghost" id="up">${pic('s:'+o.s)?'Change picture':'Add your screenshot'}</button>${pic('s:'+o.s)?'<button type="button" class="ghost" id="rm">Remove</button>':''}</div>
+  <button type="button" id="tg">${on?'Clear this and after':'Mark unlocked'}</button>`;
+  $('tg').addEventListener('click',()=>toggle(i));
+  $('up').addEventListener('click',()=>upload('s:'+o.s,()=>{drawTree();info(i)}));
+  $('rm')?.addEventListener('click',()=>{delete S.pics['s:'+o.s];save();drawTree();info(i)})}
+function toggle(i){if(done.has(i))chainDown(i).forEach(k=>done.delete(k));else chainUp(i).forEach(k=>done.add(k));sel=i;paint();const g=svg.querySelector(`.nd[data-i="${i}"]`);g&&g.focus({preventScroll:true})}
+let moved=false;
+svg.addEventListener('click',e=>{if(moved)return;const g=e.target.closest('.nd');if(g)toggle(+g.dataset.i)});
+svg.addEventListener('keydown',e=>{const g=e.target.closest('.nd');if(g&&(e.key==='Enter'||e.key===' ')){e.preventDefault();toggle(+g.dataset.i)}});
+svg.addEventListener('pointerover',e=>{const g=e.target.closest('.nd');if(g&&+g.dataset.i!==sel){sel=+g.dataset.i;svg.querySelectorAll('.nd.sel').forEach(x=>x.classList.remove('sel'));g.classList.add('sel');info(sel)}});
+svg.addEventListener('focusin',e=>{const g=e.target.closest('.nd');if(g){sel=+g.dataset.i;info(sel)}});
+/* zoom and drag */
+const view=$('view');let zoom=S.zoom||0;
+const fitZ=()=>Math.max(.28,Math.min(1.3,(view.clientWidth-4)/VW));
+function setZoom(z,keep=true){const cx=(view.scrollLeft+view.clientWidth/2)/(svg.clientWidth||1),cy=(view.scrollTop+view.clientHeight/2)/(svg.clientHeight||1);
+  zoom=Math.max(.28,Math.min(1.3,z));svg.style.width=Math.round(VW*zoom)+'px';svg.style.height=Math.round(VH*zoom)+'px';
+  if(keep){view.scrollLeft=cx*svg.clientWidth-view.clientWidth/2;view.scrollTop=cy*svg.clientHeight-view.clientHeight/2}S.zoom=zoom;save()}
+$('zi').addEventListener('click',()=>setZoom(zoom*1.25));$('zo').addEventListener('click',()=>setZoom(zoom/1.25));$('zf').addEventListener('click',()=>setZoom(fitZ(),false));
+let dr=null;
+view.addEventListener('pointerdown',e=>{if(e.pointerType!=='mouse'||e.target.closest('button'))return;dr={x:e.clientX,y:e.clientY,l:view.scrollLeft,t:view.scrollTop};moved=false});
+window.addEventListener('pointermove',e=>{if(!dr)return;const dx=e.clientX-dr.x,dy=e.clientY-dr.y;if(Math.abs(dx)+Math.abs(dy)>5){moved=true;view.classList.add('drag')}view.scrollLeft=dr.l-dx;view.scrollTop=dr.t-dy});
+window.addEventListener('pointerup',()=>{dr=null;view.classList.remove('drag');setTimeout(()=>moved=false,0)});
+function goTo(x,y){view.scrollTo({left:(x-OX)*zoom-view.clientWidth/2,top:(y-OY)*zoom-view.clientHeight/2,behavior:'smooth'})}
+$('brs').innerHTML=BR.map(([n],k)=>`<button type="button" data-b="${k}">${n}</button>`).join('');
+$('brs').addEventListener('click',e=>{const b=e.target.dataset.b;if(b==null)return;const xs=N.filter(o=>o.b==b);const x=xs.reduce((s,o)=>s+o.x,0)/xs.length,y=xs.reduce((s,o)=>s+o.y,0)/xs.length;
+  if(zoom<.6)setZoom(.75,false);goTo(x,y);[...$('brs').children].forEach(c=>c.classList.toggle('on',c===e.target))});
+$('q').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();hit=new Set(q?N.filter(o=>o.n.toLowerCase().includes(q)).map(o=>o.i):[]);
+  $('hits').innerHTML=q?(hit.size?[...hit].slice(0,14).map(i=>`<button type="button" data-i="${i}">${esc(N[i].n)}</button>`).join(''):'<span class="note">No shipment matches.</span>'):'';paint()});
+$('hits').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;sel=+i;if(zoom<.6)setZoom(.8,false);goTo(N[i].x,N[i].y);paint()});
+$('clr').addEventListener('click',()=>{done.clear();sel=-1;paint()});
+
+/* base items */
+const BI=BASE.map((a,n)=>({n,name:a[0],g:a[1],k:a[2],p:a[3]||0,s:a[4],id:a[5],r:rar(a[6]||0,a[0])}));
+let bg='home';
+$('bgs').innerHTML=Object.entries(GROUPS).map(([k,v])=>`<button type="button" data-g="${k}"${k===bg?' class="on"':''}>${v}</button>`).join('')+'<button type="button" data-g="mine">Owned</button>';
+function drawBase(){
+  const q=$('bq').value.trim().toLowerCase();
+  const list=BI.filter(it=>q?it.name.toLowerCase().includes(q):bg==='mine'?S.base[it.n]>0:it.g===bg);
+  $('items').innerHTML=list.length?list.map(it=>{const c=S.base[it.n]||0;const pk='b:'+it.id;return `<div class="it r${it.r}${c?' on':''}"><button type="button" class="pic" data-up="${esc(pk)}" aria-label="${pic(pk)?'Change':'Add'} your screenshot of ${esc(it.name)}">${pic(pk)?`<img src="${pic(pk)}" alt="">`:`<svg viewBox="0 0 24 24"><use href="#i-${SUBI[it.s]||'box'}"/></svg>`}</button><b>${esc(it.name)}</b><small><span class="rn">${RAR[it.r]}</span> · ${it.p?money(it.p):'price unknown'} · counts ${COEF[it.k]}%</small>
+   <div class="step"><button type="button" data-n="${it.n}" data-d="-1" aria-label="One fewer ${esc(it.name)}">−</button><span>${c}</span><button type="button" data-n="${it.n}" data-d="1" aria-label="One more ${esc(it.name)}">+</button></div></div>`}).join('')
+   :`<p class="note">${bg==='mine'&&!q?'Nothing owned yet. Open a tab and press + on what you have.':'Nothing found.'}</p>`;
+  baseTot()}
+function baseTot(){let v=0,c=0;BI.forEach(it=>{const q=S.base[it.n]||0;v+=q*it.p;c+=q*it.p*COEF[it.k]/100});$('bv').textContent=money(v);$('bc').textContent=money(c);sentence()}
+$('bgs').addEventListener('click',e=>{const g=e.target.dataset.g;if(!g)return;bg=g;$('bq').value='';[...$('bgs').children].forEach(c=>c.classList.toggle('on',c===e.target));drawBase()});
+$('bq').addEventListener('input',drawBase);
+$('items').addEventListener('click',e=>{const u=e.target.closest('[data-up]');if(u){upload(u.dataset.up,drawBase);return}const n=e.target.dataset.n;if(n==null)return;const q=Math.max(0,Math.min(9999,(S.base[n]||0)+ +e.target.dataset.d));if(q)S.base[n]=q;else delete S.base[n];save();drawBase()});
+$('bclr').addEventListener('click',()=>{S.base={};save();drawBase()});
+
+/* sentence */
+const F={laund:'f-laund',prop:'f-prop',cargo:'f-cargo',cur:'f-cur'};
+Object.entries(F).forEach(([k,id])=>{$(id).value=S[k]||'';$(id).addEventListener('input',e=>{S[k]=e.target.value;save();sentence()})});
+$('f-lenny').checked=!!S.lenny;$('f-lenny').addEventListener('change',e=>{S.lenny=e.target.checked;save();sentence()});
+const star='<svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9.2l7.1-.6z" fill="F"/></svg>';
+function sentence(){
+  const sum=k=>BI.filter(it=>it.k===k).reduce((s,it)=>s+(S.base[it.n]||0)*it.p,0);
+  const prop=sum('realty')+sum('land')+num(S.prop),upg=sum('upgrades')+sum('fuses'),veh=sum('vehicles'),cargo=sum('containers')+sum('bushes')+num(S.cargo);
+  const rows=[['Shipment research',research(),100],['Laundered money',num(S.laund),100],['Bushes and cargo',cargo,100],['House, plot and furniture',prop,40],['Upgrades and security',upg,40],['Vehicles',veh,40]];
+  const total=rows.reduce((s,r)=>s+r[1]*r[2]/100,0),y=Math.min(40,Math.floor(total/5e5)),fin=y+(S.lenny?10:0),cur=num(S.cur);
+  $('srows').innerHTML=rows.map(([l,v,c])=>`<tr><td>${l} <span class="note">${c}%</span></td><td class="num">${money(v)}</td><td class="num">${money(v*c/100)}</td></tr>`).join('')+`<tr><td><b>Total counted</b></td><td></td><td class="num"><b>${money(total)}</b></td></tr>`;
+  $('years').textContent=fin;$('yunit').textContent=(fin===1?'year':'years')+' for this state'+(S.lenny?` (${y} + 10 from Lenny)`:'');
+  $('mbar').style.width=(Math.min(1,total/2e7)*100).toFixed(1)+'%';
+  $('o-tot').textContent=money(total);$('o-next').textContent=y<40?money(5e5-total%5e5):'cap reached';
+  $('o-cap').textContent=total<2e7?money(2e7-total):'cap reached';$('o-after').textContent=yrs(Math.min(1200,cur+fin));
+  $('hcash').textContent=money(total);$('hyrs').textContent=fin+' yrs';
+  const lv=Math.min(5,Math.ceil(fin/10));$('hstars').innerHTML=[0,1,2,3,4].map(i=>star.replace('F',i<lv?'#ff3b3b':'#2c333d')).join('');$('hstars').setAttribute('aria-label','Wanted level '+lv+' of 5');
+  if(sel>=0&&N[sel].j)info(sel)}
+
+/* drops */
+$('role').value=S.role;$('ev').value=S.ev;
+const loses=w=>S.role==='Criminal'&&(S.ev==='killed'||w==='bag');
+const ruleText=()=>S.role!=='Criminal'?`${S.role}s keep everything they carry.`:S.ev==='killed'?'A killed Criminal loses the bag contents and all equipment.':`${S.ev==='arrested'?'An arrested':'A surrendered'} Criminal loses the bag contents but keeps equipment.`;
+function totals(){let L=0,K=0;S.items.forEach(it=>loses(it.w)?L+=num(it.v):K+=num(it.v));$('tl').textContent=money(L);$('tk').textContent=money(K)}
+function carry(){$('rule').textContent=ruleText();
+  $('carry').innerHTML=S.items.length?S.items.map((it,i)=>{const lost=loses(it.w);return `<tr><td><input aria-label="Item name" data-i="${i}" data-f="n" value="${esc(it.n)}"></td>
+  <td><select aria-label="Where it is" data-i="${i}" data-f="w"><option value="bag"${it.w==='bag'?' selected':''}>Bag</option><option value="equip"${it.w==='equip'?' selected':''}>Equipment</option></select></td>
+  <td class="num"><input aria-label="Value" data-i="${i}" data-f="v" type="number" min="0" step="100" value="${esc(it.v)}" style="text-align:right;max-width:9em"></td>
+  <td><span class="st ${lost?'lost':'kept'}">${lost?'LOST':'KEPT'}</span></td><td><button class="ghost" data-del="${i}" type="button">Remove</button></td></tr>`}).join('')
+  :'<tr><td colspan="5" class="note">No items. Add what you carry to see what you would drop.</td></tr>';totals()}
+$('carry').addEventListener('input',e=>{const i=e.target.dataset.i,f=e.target.dataset.f;if(i==null||f==='w')return;S.items[i][f]=e.target.value;save();totals()});
+$('carry').addEventListener('change',e=>{if(e.target.dataset.f==='w'){S.items[e.target.dataset.i].w=e.target.value;save();carry()}});
+$('carry').addEventListener('click',e=>{const d=e.target.dataset.del;if(d!=null){S.items.splice(+d,1);save();carry()}});
+$('add').addEventListener('click',()=>{S.items.push({n:'New item',w:'bag',v:0});save();carry();const ins=$('carry').querySelectorAll('input[data-f="n"]');ins[ins.length-1]?.select()});
+$('reset').addEventListener('click',()=>{S.items=DEF_ITEMS.map(o=>({...o}));save();carry()});
+$('role').addEventListener('change',e=>{S.role=e.target.value;save();carry()});
+$('ev').addEventListener('change',e=>{S.ev=e.target.value;save();carry()});
+
+document.body.insertAdjacentHTML('afterbegin',`<svg width="0" height="0" style="position:absolute" aria-hidden="true">${ICONS}</svg>`);
+$('leg1').innerHTML=RAR.map((r,k)=>`<span class="r${k}"><i></i>${r}${k?` (${k<4?'tier '+ROMAN[k]:'top vehicles'})`:''}</span>`).join('');
+drawTree();setZoom(zoom||fitZ(),false);info(-1);drawBase();carry();sentence();
+const ro=new ResizeObserver(()=>{if(!S.zoom||zoom<fitZ()*0.999)setZoom(Math.max(zoom,fitZ()),false)});ro.observe(view);
+}
+</script>
+</body>
+</html>
