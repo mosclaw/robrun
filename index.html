@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rob Run calculator</title>
-<meta name="claude:search" content="A fan-made calculator for the game Rob Run. Mark what you have unlocked in Lenny's shipments tree (all 171 shipments), tick the base items you own, and it works out the jail time the weekly Federal Raid gives you, with a raid countdown and what you drop when killed or arrested. Styled like a night-time game HUD with a cash counter, wanted stars and a zoomable tech-tree menu with item icons coloured by class (green, violet, gold, red), where you can add your own screenshots from the game.">
+<meta name="claude:search" content="A fan-made calculator for the game Rob Run. Mark what you have unlocked in Lenny's shipments tree (all 171 shipments), tick the base items you own, and it works out the jail time the weekly Federal Raid gives you, with a raid countdown and what you drop when killed or arrested. Styled like a night-time game HUD with a cash counter, wanted stars and a zoomable tech-tree menu with item icons coloured by class (green, violet, gold, red), where you can add your own screenshots from the game. It can also read your jail time from a game screenshot.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -80,6 +80,11 @@ button.ghost{background:var(--paper2);color:var(--ink);clip-path:none;border:2px
 .pic svg{width:28px;height:28px;fill:currentColor}.pic img{width:100%;height:100%;object-fit:cover}
 
 symbol path{fill-rule:evenodd}
+.ocr{margin-top:14px;border:2px dashed var(--line);padding:12px}
+.ocr img{max-width:100%;max-height:160px;display:block;margin-top:10px;border:1px solid var(--line)}
+.prog{height:10px;background:#1d232b;margin-top:10px}.prog i{display:block;height:100%;width:0;background:var(--cash);transition:width .2s}
+.cands{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.cands button{min-height:38px;font-size:14px}
+.cands button.alt{background:var(--paper2);color:var(--ink);clip-path:none;border:1px solid var(--line)}
 .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--red);color:#fff;padding:10px 16px;font-weight:600;z-index:9;max-width:90vw}
 .pill{display:inline-block;font:400 12px Bungee,sans-serif;padding:2px 8px;border:2px solid currentColor;align-self:flex-start}
 .tot{display:flex;flex-wrap:wrap;gap:10px 28px;margin-top:12px}
@@ -198,6 +203,10 @@ footer{color:var(--mute);font-size:14px}footer a{color:var(--blue)}
         <label>Other property not listed ($)<input id="f-prop" type="number" min="0" step="10000"></label>
         <label>Other cargo or bushes ($)<input id="f-cargo" type="number" min="0" step="10000"></label>
         <label>Jail time you have now (years)<input id="f-cur" type="number" min="0" step="1"></label>
+      </div>
+      <div class="ocr">
+        <div class="row" style="gap:8px"><button type="button" id="ocrb">Read years from a screenshot</button><span class="note" style="margin:0">Works on any game screen that shows your jail time.</span></div>
+        <div id="ocro" aria-live="polite"></div>
       </div>
       <label style="display:flex;gap:10px;align-items:center;margin-top:14px;color:var(--ink)"><input id="f-lenny" type="checkbox"> Lenny's $1,000,000 debt is paid (+10 years, once)</label>
       <table><thead><tr><th>Seized</th><th class="num">Value</th><th class="num">Counts</th></tr></thead><tbody id="srows"></tbody></table>
@@ -444,6 +453,56 @@ function sentence(){
   const lv=Math.min(5,Math.ceil(fin/10));$('hstars').innerHTML=[0,1,2,3,4].map(i=>star.replace('F',i<lv?'#ff3b3b':'#2c333d')).join('');$('hstars').setAttribute('aria-label','Wanted level '+lv+' of 5');
   if(sel>=0&&N[sel].j)info(sel)}
 
+/* read years from a screenshot */
+const abs=p=>new URL(p,location.href).href;
+const SIMD=(()=>{try{return WebAssembly.validate(new Uint8Array([0,97,115,109,1,0,0,0,1,5,1,96,0,1,123,3,2,1,0,10,10,1,8,0,65,0,253,15,253,98,11]))}catch(e){return false}})();
+let tessP=null,workP=null,onProg=()=>{};
+function loadTess(){return tessP||(tessP=new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='ocr/tesseract.min.js';sc.onload=()=>res(window.Tesseract);sc.onerror=()=>{tessP=null;rej(new Error('The reader didn’t load.'))};document.head.appendChild(sc)}))}
+async function fetchBytes(url,label){const r=await fetch(url);if(!r.ok)throw new Error('The reader didn’t load.');
+  const tot=+r.headers.get('content-length')||3937200;if(!r.body){return new Uint8Array(await r.arrayBuffer())}
+  const rd=r.body.getReader(),parts=[];let got=0;for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onProg(label+' '+(got/1048576).toFixed(1)+' of '+(tot/1048576).toFixed(1)+' MB',Math.min(.6,got/tot*.6))}
+  const out=new Uint8Array(got);let o=0;parts.forEach(x=>{out.set(x,o);o+=x.length});return out}
+function getWorker(){if(workP)return workP;workP=(async()=>{const T=await loadTess();await fetchBytes('ocr/eng-data.js','Loading the reader (first time only):');
+  onProg('Starting the reader',.65);
+  const boot=`importScripts(${JSON.stringify(abs('ocr/eng-data.js'))});
+const b=atob(self.ENG_B64),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);self.ENG_B64=null;
+const f0=self.fetch.bind(self);self.fetch=(url,o)=>String(url).endsWith('/eng.traineddata.gz')?Promise.resolve(new Response(u.slice())):f0(url,o);
+importScripts(${JSON.stringify(abs('ocr/worker.min.js'))});`;
+  const wurl=URL.createObjectURL(new Blob([boot],{type:'application/javascript'}));
+  return T.createWorker('eng',1,{langPath:abs('ocr'),gzip:true,workerPath:wurl,workerBlobURL:false,corePath:abs(SIMD?'ocr/tesseract-core-simd-lstm.wasm.js':'ocr/tesseract-core-lstm.wasm.js'),cacheMethod:'none',
+    logger:m=>{if(m.status==='recognizing text')onProg('Reading the screenshot',.7+m.progress*.3)}})})();
+  workP.catch(()=>{workP=null});return workP}
+function prep(img){const sc=Math.max(1,Math.min(3,1600/img.width)),w=Math.round(img.width*sc),h=Math.round(img.height*sc),c=document.createElement('canvas');c.width=w;c.height=h;
+  const x=c.getContext('2d');x.drawImage(img,0,0,w,h);const d=x.getImageData(0,0,w,h),a=d.data;let sum=0;
+  for(let i=0;i<a.length;i+=4){const g=a[i]*.3+a[i+1]*.59+a[i+2]*.11;a[i]=a[i+1]=a[i+2]=g;sum+=g}
+  if(sum/(a.length/4)<128)for(let i=0;i<a.length;i+=4){a[i]=a[i+1]=a[i+2]=255-a[i]}
+  x.putImageData(d,0,0);return c}
+const YW='(?:years?|yrs?|y\\b|лет|года?|años?|anos?|jahre?|ans?)';
+function candidates(text){const t=text.replace(/(\d)[ ,.](?=\d{3}\b)/g,'$1'),seen=new Map();
+  for(const m of t.matchAll(new RegExp('(\\d{1,4})\\s*'+YW,'gi'))){const n=+m[1];if(n>0&&n<=1200&&!seen.has(n))seen.set(n,2)}
+  for(const m of t.matchAll(/\b(\d{1,4})\b/g)){const n=+m[1];if(n>0&&n<=1200&&!seen.has(n))seen.set(n,1)}
+  return [...seen].sort((a,b)=>b[1]-a[1]).map(x=>({n:x[0],sure:x[1]===2}))}
+function setCur(v,mode){const cur=num(S.cur),nv=mode==='add'?Math.min(1200,cur+v):v;S.cur=nv;$('f-cur').value=nv;save();sentence();if(sel>=0)info(sel);paint();return nv}
+function ocrUI(html){$('ocro').innerHTML=html}
+$('ocrb').addEventListener('click',()=>{const f=document.createElement('input');f.type='file';f.accept='image/*';
+  f.addEventListener('change',async()=>{const file=f.files[0];if(!file)return;const url=URL.createObjectURL(file);
+    ocrUI(`<img src="${url}" alt="Your screenshot"><p class="note" id="ocrs">Getting ready…</p><div class="prog"><i id="ocrp"></i></div>`);
+    onProg=(t,v)=>{const a=$('ocrs'),b=$('ocrp');if(a)a.textContent=t;if(b)b.style.width=(v*100).toFixed(0)+'%'};
+    $('ocrb').disabled=true;
+    try{const img=new Image();await new Promise((r,j)=>{img.onload=r;img.onerror=()=>j(new Error('Couldn’t open that image.'));img.src=url});
+      const w=await getWorker();onProg('Reading the screenshot',.7);const {data}=await w.recognize(prep(img));
+      const c=candidates(data.text||'');
+      if(!c.length){ocrUI(`<img src="${url}" alt="Your screenshot"><p style="margin:10px 0 0;font-weight:600">No year count found in this screenshot.</p><p class="note">Try a screenshot where the years are clearly visible, cropped close around the number. You can also type it in the field above.</p>`);return}
+      const best=c[0],before=num(S.cur),nv=setCur(best.n,'set');
+      ocrUI(`<img src="${url}" alt="Your screenshot"><p style="margin:10px 0 0;font-weight:600">Read ${yrs(best.n)}${best.sure?'':' (no “years” label found, so check it)'}. Your jail time is now ${yrs(nv)}.</p>
+        <div class="cands">${before>0&&before!==best.n?`<button type="button" data-add="${best.n}" data-before="${before}">Add ${best.n} to my ${before} instead</button>`:''}${c.slice(1,8).map(x=>`<button type="button" class="alt" data-set="${x.n}">Use ${x.n}</button>`).join('')}</div>
+        <p class="note">Wrong number? Pick another one the reader saw, or type it in the field above.</p>`)}
+    catch(e){ocrUI(`<p style="margin:0;font-weight:600;color:var(--red)">${esc(e&&e.message?e.message:'Reading failed.')}</p><p class="note">You can still type the years in the field above.</p>`)}
+    finally{$('ocrb').disabled=false}});
+  f.click()});
+$('ocro').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.add){S.cur=+b.dataset.before;const nv=setCur(+b.dataset.add,'add');b.parentNode.innerHTML=`<span class="note" style="margin:0">Added. Your jail time is now ${yrs(nv)}.</span>`}
+  else if(b.dataset.set){const nv=setCur(+b.dataset.set,'set');b.parentNode.insertAdjacentHTML('afterend',`<p class="note">Set to ${yrs(nv)}.</p>`)}});
 /* drops */
 $('role').value=S.role;$('ev').value=S.ev;
 const loses=w=>S.role==='Criminal'&&(S.ev==='killed'||w==='bag');
