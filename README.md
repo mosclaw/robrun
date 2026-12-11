@@ -8,4 +8,4 @@ Not affiliated with Kefir. Shipment, price and formula data from the community c
 
 ## Reading jail time from a screenshot
 
-The Prison section can read your jail time from a game screenshot. It uses [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0, see `ocr/LICENSE.txt`), which runs entirely in the browser: screenshots never leave your device. The English language data is shipped as `ocr/eng-data.js`.
+The Prison section can read your jail time from a game screenshot. It tries Chrome's built-in AI (Gemini Nano, where the browser offers it) and otherwise uses [Tesseract.js](https://github.com/naptha/tesseract.js) (Apache-2.0, see `ocr/LICENSE.txt`), which runs entirely in the browser: screenshots never leave your device. The English language data is shipped as `ocr/eng-data.js`.

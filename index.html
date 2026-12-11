@@ -205,7 +205,8 @@ footer{color:var(--mute);font-size:14px}footer a{color:var(--blue)}
         <label>Jail time you have now (years)<input id="f-cur" type="number" min="0" step="1"></label>
       </div>
       <div class="ocr">
-        <div class="row" style="gap:8px"><button type="button" id="ocrb">Read years from a screenshot</button><span class="note" style="margin:0">Works on any game screen that shows your jail time.</span></div>
+        <div class="row" style="gap:8px"><button type="button" id="ocrb">Read years from a screenshot</button><label style="flex:1 1 200px">Reader<select id="ocre"><option value="auto">Best available</option><option value="claude">Claude</option><option value="chrome">Chrome built-in AI</option><option value="basic">Basic text reader (offline)</option></select></label></div>
+        <p class="note">Works on any game screen that shows your jail time. “Best available” tries Claude, then Chrome’s built-in AI, then the basic reader.</p>
         <div id="ocro" aria-live="polite"></div>
       </div>
       <label style="display:flex;gap:10px;align-items:center;margin-top:14px;color:var(--ink)"><input id="f-lenny" type="checkbox"> Lenny's $1,000,000 debt is paid (+10 years, once)</label>
@@ -484,17 +485,44 @@ function candidates(text){const t=text.replace(/(\d)[ ,.](?=\d{3}\b)/g,'$1'),see
   return [...seen].sort((a,b)=>b[1]-a[1]).map(x=>({n:x[0],sure:x[1]===2}))}
 function setCur(v,mode){const cur=num(S.cur),nv=mode==='add'?Math.min(1200,cur+v):v;S.cur=nv;$('f-cur').value=nv;save();sentence();if(sel>=0)info(sel);paint();return nv}
 function ocrUI(html){$('ocro').innerHTML=html}
+/* readers: Claude (on claude.ai), Chrome's built-in AI, then the basic offline reader */
+const ENAME={claude:'Claude',chrome:'Chrome’s built-in AI',basic:'the basic text reader'};
+const ASK='This is a screenshot from the video game Rob Run. Find the player character’s total jail time (prison sentence) in years shown on it. Ignore money, prices and other numbers. Reply with JSON only: {"years": <whole number, or null if no jail time is visible>, "quote": "<the few words around the number, as written>"}';
+const sampleP=(window.claude&&typeof claude.use==='function')?claude.use('sample').catch(()=>null):Promise.resolve(null);
+const withTimeout=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
+const toBlob=img=>{const sc=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.9))};
+function parseAI(t){const m=String(t).match(/\{[\s\S]*\}/);let o=null;try{o=JSON.parse(m?m[0]:t)}catch(e){const n=String(t).match(/\d{1,4}/);o={years:n?+n[0]:null}}
+  const y=Math.round(+o.years);return {c:y>0&&y<=1200?[{n:y,sure:true}]:[],note:typeof o.quote==='string'?o.quote.slice(0,80):''}}
+const ENG={
+  async claude(img){const sm=await withTimeout(sampleP,4000);if(!sm)return null;const lim=await sm.limits().catch(()=>null);if(!lim||!lim.images)return null;
+    onProg('Asking Claude',.4);const r=await sm(ASK,{images:[await toBlob(img)],modelTier:'quick'});return parseAI(r.text)},
+  async chrome(img){if(!('LanguageModel' in self))return null;const opt={expectedInputs:[{type:'text'},{type:'image'}],expectedOutputs:[{type:'text',languages:['en']}]};
+    const av=await LanguageModel.availability(opt).catch(()=>'unavailable');if(av==='unavailable')return null;
+    onProg(av==='available'?'Asking Chrome’s built-in AI':'Downloading Chrome’s built-in AI model',.3);
+    const s=await LanguageModel.create({...opt,monitor(m){m.addEventListener('downloadprogress',e=>onProg('Downloading Chrome’s built-in AI model',.3*e.loaded))}});
+    try{onProg('Asking Chrome’s built-in AI',.5);const t=await s.prompt([{role:'user',content:[{type:'text',value:ASK},{type:'image',value:await toBlob(img)}]}]);return parseAI(t)}finally{s.destroy&&s.destroy()}},
+  async basic(img){const w=await getWorker();onProg('Reading the screenshot',.7);const {data}=await w.recognize(prep(img));return {c:candidates(data.text||''),note:''}}
+};
+async function readYears(img){const pick=$('ocre').value,order=pick==='auto'?['claude','chrome','basic']:[pick];let err=null;
+  for(const e of order){try{const r=await ENG[e](img);if(r&&(r.c.length||e===order[order.length-1]))return {...r,eng:e};if(r&&!r.c.length&&pick==='auto')continue}
+    catch(x){err=x;if(pick!=='auto')throw new Error(ENAME[e]+' couldn’t read it'+(x&&x.message?': '+x.message:'.'))}
+    if(pick!=='auto')throw new Error(ENAME[e]+' isn’t available here.')}
+  if(err)throw err;return {c:[],eng:order[order.length-1],note:''}}
+(async()=>{const sel=$('ocre');sel.value=S.ocrEng||'auto';sel.addEventListener('change',()=>{S.ocrEng=sel.value;save()});
+  const sm=await withTimeout(sampleP,8000),lim=sm&&await sm.limits().catch(()=>null);if(!(lim&&lim.images))sel.querySelector('[value=claude]').textContent='Claude (only on claude.ai)';
+  let av='unavailable';try{if('LanguageModel' in self)av=await LanguageModel.availability({expectedInputs:[{type:'text'},{type:'image'}]})}catch(e){}
+  if(av==='unavailable')sel.querySelector('[value=chrome]').textContent='Chrome built-in AI (not in this browser)'})();
 $('ocrb').addEventListener('click',()=>{const f=document.createElement('input');f.type='file';f.accept='image/*';
   f.addEventListener('change',async()=>{const file=f.files[0];if(!file)return;const url=URL.createObjectURL(file);
     ocrUI(`<img src="${url}" alt="Your screenshot"><p class="note" id="ocrs">Getting ready…</p><div class="prog"><i id="ocrp"></i></div>`);
     onProg=(t,v)=>{const a=$('ocrs'),b=$('ocrp');if(a)a.textContent=t;if(b)b.style.width=(v*100).toFixed(0)+'%'};
     $('ocrb').disabled=true;
     try{const img=new Image();await new Promise((r,j)=>{img.onload=r;img.onerror=()=>j(new Error('Couldn’t open that image.'));img.src=url});
-      const w=await getWorker();onProg('Reading the screenshot',.7);const {data}=await w.recognize(prep(img));
-      const c=candidates(data.text||'');
-      if(!c.length){ocrUI(`<img src="${url}" alt="Your screenshot"><p style="margin:10px 0 0;font-weight:600">No year count found in this screenshot.</p><p class="note">Try a screenshot where the years are clearly visible, cropped close around the number. You can also type it in the field above.</p>`);return}
+      const {c,eng,note}=await readYears(img);
+      if(!c.length){ocrUI(`<img src="${url}" alt="Your screenshot"><p style="margin:10px 0 0;font-weight:600">No year count found in this screenshot.</p><p class="note">Read by ${ENAME[eng]}. Try a screenshot where the years are clearly visible, or type it in the field above.</p>`);return}
       const best=c[0],before=num(S.cur),nv=setCur(best.n,'set');
       ocrUI(`<img src="${url}" alt="Your screenshot"><p style="margin:10px 0 0;font-weight:600">Read ${yrs(best.n)}${best.sure?'':' (no “years” label found, so check it)'}. Your jail time is now ${yrs(nv)}.</p>
+        <p class="note" style="margin:2px 0 0">Read by ${ENAME[eng]}${note?': “'+esc(note)+'”':''}</p>
         <div class="cands">${before>0&&before!==best.n?`<button type="button" data-add="${best.n}" data-before="${before}">Add ${best.n} to my ${before} instead</button>`:''}${c.slice(1,8).map(x=>`<button type="button" class="alt" data-set="${x.n}">Use ${x.n}</button>`).join('')}</div>
         <p class="note">Wrong number? Pick another one the reader saw, or type it in the field above.</p>`)}
     catch(e){ocrUI(`<p style="margin:0;font-weight:600;color:var(--red)">${esc(e&&e.message?e.message:'Reading failed.')}</p><p class="note">You can still type the years in the field above.</p>`)}
