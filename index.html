@@ -207,9 +207,10 @@ footer{color:var(--mute);font-size:14px}footer a{color:var(--blue)}
       </div>
       <div class="ocr">
         <div class="row" style="gap:8px"><button type="button" id="ocrb">Read years from a screenshot</button><label style="flex:1 1 200px">Reader<select id="ocre"><option value="auto">Best available</option><option value="claude">Claude</option><option value="chrome">Chrome built-in AI</option><option value="basic">Basic text reader (offline)</option></select></label></div>
-        <p class="note">Works on any game screen that shows your jail time. “Best available” tries Claude, then Chrome’s built-in AI, then the basic reader.</p>
+        <p class="note">Works on a screen that shows your jail time, and on storage screens (their contents go into your stash). “Best available” tries Claude, then Chrome’s built-in AI, then the basic reader.</p>
         <div id="ocro" aria-live="polite"></div>
       </div>
+      <div id="stashl" style="margin-top:10px"></div>
       <label style="display:flex;gap:10px;align-items:center;margin-top:14px;color:var(--ink)"><input id="f-lenny" type="checkbox"> Lenny's $1,000,000 debt is paid (+10 years, once)</label>
       <table><thead><tr><th>Seized</th><th class="num">Value</th><th class="num">Counts</th></tr></thead><tbody id="srows"></tbody></table>
     </div>
@@ -446,8 +447,8 @@ $('f-lenny').checked=!!S.lenny;$('f-lenny').addEventListener('change',e=>{S.lenn
 const star='<svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.6 7.1.6-5.4 4.7 1.6 7-6.2-3.7-6.2 3.7 1.6-7L2 9.2l7.1-.6z" fill="F"/></svg>';
 function sentence(){
   const sum=k=>BI.filter(it=>it.k===k).reduce((s,it)=>s+(S.base[it.n]||0)*it.p,0);
-  const prop=sum('realty')+sum('land')+num(S.prop),upg=sum('upgrades')+sum('fuses'),veh=sum('vehicles'),cargo=sum('containers')+sum('bushes')+num(S.cargo);
-  const rows=[['Shipment research',research(),100],['Laundered money',num(S.laund),100],['Bushes and cargo',cargo,100],['House, plot and furniture',prop,40],['Upgrades and security',upg,40],['Vehicles',veh,40]];
+  const prop=sum('realty')+sum('land')+num(S.prop),upg=sum('upgrades')+sum('fuses'),veh=sum('vehicles'),cargo=sum('containers')+sum('bushes')+num(S.cargo),stash=(Array.isArray(S.stash)?S.stash:[]).reduce((t,y)=>t+num(y.v),0);
+  const rows=[['Shipment research',research(),100],['Laundered money',num(S.laund),100],['Bushes and cargo',cargo,100],['Stash in containers',stash,100],['House, plot and furniture',prop,40],['Upgrades and security',upg,40],['Vehicles',veh,40]];
   const total=rows.reduce((s,r)=>s+r[1]*r[2]/100,0),y=Math.min(40,Math.floor(total/5e5)),fin=y+(S.lenny?10:0),cur=num(S.cur);
   $('srows').innerHTML=rows.map(([l,v,c])=>`<tr><td>${l} <span class="note">${c}%</span></td><td class="num">${money(v)}</td><td class="num">${money(v*c/100)}</td></tr>`).join('')+`<tr><td><b>Total counted</b></td><td></td><td class="num"><b>${money(total)}</b></td></tr>`;
   $('years').textContent=fin;$('yunit').textContent=(fin===1?'year':'years')+' for this state'+(S.lenny?` (${y} + 10 from Lenny)`:'');
@@ -498,6 +499,7 @@ const ASK=`This is a screenshot from the video game Rob Run. Money in the game u
  "bag_total": the total value shown next to the BAG heading as a whole number, or null,
  "equipment": [{"name": "short item name", "value": price as a whole number}] for every item in the EQUIPMENT column that shows a price (not the POUCH),
  "pouch_total": the sum of the prices in the POUCH area, or null,
+ "containers": [{"name": "the heading of each storage panel, as written (for example SMALL NIGHTSTAND)", "value": the total value shown next to that heading as a whole number}] for storage panels only, not BAG, EQUIPMENT, POUCH or the Fence,
  "deal_amount": the DEAL AMOUNT if shown, or null}`;
 const sampleP=(window.claude&&typeof claude.use==='function')?claude.use('sample').catch(()=>null):Promise.resolve(null);
 const withTimeout=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
@@ -505,7 +507,7 @@ const toBlob=img=>{const sc=Math.min(1,1600/Math.max(img.width,img.height)),c=do
 const amt=v=>{if(v==null||v==='')return null;if(typeof v==='number')return v>0?Math.round(v):null;const d=String(v).replace(/[^\d]/g,'');return d?+d:null};
 function parseAI(t){const m=String(t).match(/\{[\s\S]*\}/);let o={};try{o=JSON.parse(m?m[0]:t)||{}}catch(e){}
   const y=Math.round(+o.years),eq=Array.isArray(o.equipment)?o.equipment.map(x=>({n:String(x&&x.name||'Item').slice(0,40),v:amt(x&&x.value)})).filter(x=>x.v):[];
-  return {c:y>0&&y<=1200?[{n:y,sure:true}]:[],note:typeof o.quote==='string'?o.quote.slice(0,80):'',screen:o.screen||'',bag:amt(o.bag_total),equip:eq,pouch:amt(o.pouch_total),deal:amt(o.deal_amount)}}
+  return {c:y>0&&y<=1200?[{n:y,sure:true}]:[],note:typeof o.quote==='string'?o.quote.slice(0,80):'',screen:o.screen||'',bag:amt(o.bag_total),equip:eq,cont:Array.isArray(o.containers)?o.containers.map(x=>({n:String(x&&x.name||'Container').slice(0,40),v:amt(x&&x.value)})).filter(x=>x.v):[],pouch:amt(o.pouch_total),deal:amt(o.deal_amount)}}
 const NUMRX='\\$?\\s*(\\d{1,3}(?:[.,\\s]\\d{3})+|\\d+)';
 const ENG={
   async claude(img){const sm=await withTimeout(sampleP,4000);if(!sm)return null;const lim=await sm.limits().catch(()=>null);if(!lim||!lim.images)return null;
@@ -518,20 +520,30 @@ const ENG={
   async basic(img){const w=await getWorker();onProg('Reading the screenshot',.7);const {data}=await w.recognize(prep(img));const t=data.text||'';
     const bag=t.match(new RegExp('\\bBAG\\b[^\\d$]{0,12}'+NUMRX,'i')),deal=t.match(new RegExp('DEAL\\s*AMOUNT[^\\d$]{0,12}'+NUMRX,'i'));
     const yw=new RegExp('\\d\\s*'+YW,'i').test(t);
-    return {c:yw?candidates(t):[],note:'',screen:bag||deal?'inventory':'',bag:bag?amt(bag[1]):null,equip:[],pouch:null,deal:deal?amt(deal[1]):null}}
+    return {c:yw?candidates(t):[],note:'',screen:bag||deal?'inventory':'',bag:bag?amt(bag[1]):null,equip:[],cont:[],pouch:null,deal:deal?amt(deal[1]):null}}
 };
-const hasInv=r=>r&&(r.bag||r.equip.length);
+const hasInv=r=>r&&(r.bag||r.equip.length);const hasCont=r=>r&&r.cont&&r.cont.length;
 async function readShot(img,want){const pick=$('ocre').value,order=pick==='auto'?['claude','chrome','basic']:[pick];let err=null;
-  const good=r=>r&&(want==='years'?r.c.length:hasInv(r));
-  for(const e of order){try{const r=await ENG[e](img);if(good(r)||(r&&e===order[order.length-1]))return {...r,eng:e};if(r&&pick==='auto')continue}
+  const good=r=>r&&(want==='years'?r.c.length:hasInv(r)||hasCont(r));
+  for(const e of order){try{const r=await ENG[e](img);if(r&&(e!=='basic'||good(r)||e===order[order.length-1]))return {...r,eng:e};if(r&&pick==='auto')continue}
     catch(x){err=x;if(pick!=='auto')throw new Error(ENAME[e]+' couldn’t read it'+(x&&x.message?': '+x.message:'.'))}
     if(pick!=='auto')throw new Error(ENAME[e]+' isn’t available here.')}
-  if(err)throw err;return {c:[],eng:order[order.length-1],note:'',bag:null,equip:[],pouch:null,deal:null}}
+  if(err)throw err;return {c:[],eng:order[order.length-1],note:'',bag:null,equip:[],cont:[],pouch:null,deal:null}}
 (async()=>{const sel=$('ocre');sel.value=S.ocrEng||'auto';sel.addEventListener('change',()=>{S.ocrEng=sel.value;save()});
   const sm=await withTimeout(sampleP,8000),lim=sm&&await sm.limits().catch(()=>null);if(!(lim&&lim.images))sel.querySelector('[value=claude]').textContent='Claude (only on claude.ai)';
   let av='unavailable';try{if('LanguageModel' in self)av=await LanguageModel.availability({expectedInputs:[{type:'text'},{type:'image'}]})}catch(e){}
   if(av==='unavailable')sel.querySelector('[value=chrome]').textContent='Chrome built-in AI (not in this browser)'})();
 let lastInv=null;
+let lastCont=[];
+function stashOffer(r){lastCont=hasCont(r)?r.cont:[];if(!lastCont.length)return '';
+  return `<p class="note" style="margin:10px 0 0">Storage on this screen is seized at the raid and counts in full toward your sentence:</p><div class="cands">${lastCont.map((x,i)=>`<button type="button" data-stash="${i}">Add ${esc(x.n)} (${money(x.v)}) to my stash</button>`).join('')}</div>`}
+function addStash(x){if(!Array.isArray(S.stash))S.stash=[];const dup=S.stash.find(y=>y.n===x.n&&y.v===x.v);if(!dup)S.stash.push({n:x.n,v:x.v});save();drawStash();sentence();
+  return dup?`${esc(x.n)} is already in your stash.`:`Added ${esc(x.n)}. Your stash is now ${money(S.stash.reduce((t,y)=>t+num(y.v),0))}.`}
+function drawStash(){const L=Array.isArray(S.stash)?S.stash:[];
+  $('stashl').innerHTML=L.length?`<table><thead><tr><th>Stash in containers</th><th class="num">Value</th><th></th></tr></thead><tbody>${L.map((x,i)=>`<tr><td>${esc(x.n)}</td><td class="num">${money(num(x.v))}</td><td class="num"><button type="button" class="ghost" data-unstash="${i}" aria-label="Remove ${esc(x.n)}" style="min-height:36px">Remove</button></td></tr>`).join('')}</tbody></table>`
+   :'<p class="note">No containers yet. Read a storage screenshot (a nightstand, safe or rack) to add what’s in it.</p>'}
+function stashClick(e){const b=e.target.closest('button');if(!b)return false;
+  if(b.dataset.stash!=null&&lastCont[b.dataset.stash]){b.outerHTML=`<span class="note" style="margin:0">${addStash(lastCont[b.dataset.stash])}</span>`;return true}return false}
 function applyInv(r){S.items=[];if(r.bag)S.items.push({n:'Bag contents (total)',w:'bag',v:r.bag});r.equip.forEach(x=>S.items.push({n:x.n,w:'equip',v:x.v}));save();carry();
   const eq=r.equip.reduce((t,x)=>t+x.v,0);
   return `Filled “What you drop”: bag ${r.bag?money(r.bag):'not found'}${r.equip.length?`, ${r.equip.length} equipment item${r.equip.length>1?'s':''} worth ${money(eq)}`:', no equipment prices found'}.`+
@@ -549,20 +561,23 @@ function runShot(btnId,out,want,done){const f=document.createElement('input');f.
     finally{$(btnId).disabled=false}});
   f.click()}
 $('ocrb').addEventListener('click',()=>runShot('ocrb','ocro','years',(r,pic)=>{const by=`Read by ${ENAME[r.eng]}`;
-  if(!r.c.length){lastInv=hasInv(r)?r:null;
-    shotUI('ocro',`${pic}<p style="margin:10px 0 0;font-weight:600">${lastInv?'This is an inventory screen: it doesn’t show your jail time.':'No jail time found in this screenshot.'}</p><p class="note">${by}. ${lastInv?'It does show what you carry, so it can fill “What you drop” instead.':'Use a screen that shows your sentence, or type it in the field above.'}</p>${lastInv?'<div class="cands"><button type="button" data-inv="1">Use it for “What you drop”</button></div>':''}`);return}
+  if(!r.c.length){lastInv=hasInv(r)?r:null;const inv=lastInv||hasCont(r);
+    shotUI('ocro',`${pic}<p style="margin:10px 0 0;font-weight:600">${inv?'This is an inventory screen: it doesn’t show your jail time.':'No jail time found in this screenshot.'}</p><p class="note">${by}. ${lastInv?'It does show what you carry, so it can fill “What you drop” instead.':inv?'':'Use a screen that shows your sentence, or type it in the field above.'}</p>${lastInv?'<div class="cands"><button type="button" data-inv="1">Use it for “What you drop”</button></div>':''}${stashOffer(r)}`);return}
   const best=r.c[0],before=num(S.cur),nv=setCur(best.n,'set');
   shotUI('ocro',`${pic}<p style="margin:10px 0 0;font-weight:600">Read ${yrs(best.n)}${best.sure?'':' (check it)'}. Your jail time is now ${yrs(nv)}.</p>
     <p class="note" style="margin:2px 0 0">${by}${r.note?': “'+esc(r.note)+'”':''}</p>
     <div class="cands">${before>0&&before!==best.n?`<button type="button" data-add="${best.n}" data-before="${before}">Add ${best.n} to my ${before} instead</button>`:''}${r.c.slice(1,8).map(x=>`<button type="button" class="alt" data-set="${x.n}">Use ${x.n}</button>`).join('')}</div>
     <p class="note">Wrong number? Pick another one the reader saw, or type it in the field above.</p>`)}));
-$('ocro').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+$('ocro').addEventListener('click',e=>{if(stashClick(e))return;const b=e.target.closest('button');if(!b)return;
   if(b.dataset.inv&&lastInv){b.parentNode.innerHTML=`<p style="margin:0;font-weight:600">${applyInv(lastInv)}</p>`;$('loss').scrollIntoView({behavior:'smooth'})}
   else if(b.dataset.add){S.cur=+b.dataset.before;const nv=setCur(+b.dataset.add,'add');b.parentNode.innerHTML=`<span class="note" style="margin:0">Added. Your jail time is now ${yrs(nv)}.</span>`}
   else if(b.dataset.set){const nv=setCur(+b.dataset.set,'set');b.parentNode.insertAdjacentHTML('afterend',`<p class="note">Set to ${yrs(nv)}.</p>`)}});
 $('invb').addEventListener('click',()=>runShot('invb','invo','inventory',(r,pic)=>{const by=`Read by ${ENAME[r.eng]}`;
-  if(!hasInv(r)){shotUI('invo',`${pic}<p style="margin:10px 0 0;font-weight:600">No bag or equipment prices found.</p><p class="note">${by}. Use the screen that lists your bag and equipment with prices, such as the Fence.${r.eng==='basic'?' The basic reader can only find the bag total: Claude or Chrome’s built-in AI read each equipment item.':''}</p>`);return}
-  shotUI('invo',`${pic}<p style="margin:10px 0 0;font-weight:600">${applyInv(r)}</p><p class="note">${by}. Check the list below and fix anything it misread.</p>`)}));
+  if(!hasInv(r)){shotUI('invo',`${pic}<p style="margin:10px 0 0;font-weight:600">No bag or equipment prices found.</p>${stashOffer(r)}<p class="note">${by}. Use the screen that lists your bag and equipment with prices, such as the Fence.${r.eng==='basic'?' The basic reader can only find the bag total: Claude or Chrome’s built-in AI read each equipment item.':''}</p>`);return}
+  shotUI('invo',`${pic}<p style="margin:10px 0 0;font-weight:600">${applyInv(r)}</p><p class="note">${by}. Check the list below and fix anything it misread.</p>${stashOffer(r)}`)}));
+$('invo').addEventListener('click',stashClick);
+$('stashl').addEventListener('click',e=>{const b=e.target.closest('[data-unstash]');if(!b)return;S.stash.splice(+b.dataset.unstash,1);save();drawStash();sentence()});
+drawStash();
 /* drops */
 $('role').value=S.role;$('ev').value=S.ev;
 const loses=w=>S.role==='Criminal'&&(S.ev==='killed'||w==='bag');
