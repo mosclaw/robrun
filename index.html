@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Rob Run calculator</title>
-<meta name="claude:search" content="A fan-made calculator for the game Rob Run. Mark what you have unlocked in Lenny's shipments tree (all 171 shipments), tick the base items you own, and it works out the jail time the weekly Federal Raid gives you, with a raid countdown and what you drop when killed or arrested. Styled like a night-time game HUD with a cash counter, wanted stars and a zoomable tech-tree menu with item icons coloured by class (green, violet, gold, red), where you can add your own screenshots from the game. It can also read your jail time from a game screenshot.">
+<meta name="claude:search" content="A fan-made calculator for the game Rob Run. Mark what you have unlocked in Lenny's shipments tree (all 171 shipments), tick the base items you own, and it works out the jail time the weekly Federal Raid gives you, with a raid countdown and what you drop when killed or arrested. Styled like a night-time game HUD with a cash counter, wanted stars and a zoomable tech-tree menu with item icons coloured by class (green, violet, gold, red), where you can add your own screenshots from the game. It can also read your jail time, or your bag and equipment values, from a game screenshot.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bungee&family=Chakra+Petch:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
@@ -81,6 +81,7 @@ button.ghost{background:var(--paper2);color:var(--ink);clip-path:none;border:2px
 
 symbol path{fill-rule:evenodd}
 .ocr{margin-top:14px;border:2px dashed var(--line);padding:12px}
+.ocro2 img{max-width:100%;max-height:200px;display:block;margin-top:10px;border:1px solid var(--line)}
 .ocr img{max-width:100%;max-height:160px;display:block;margin-top:10px;border:1px solid var(--line)}
 .prog{height:10px;background:#1d232b;margin-top:10px}.prog i{display:block;height:100%;width:0;background:var(--cash);transition:width .2s}
 .cands{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.cands button{min-height:38px;font-size:14px}
@@ -233,8 +234,11 @@ footer{color:var(--mute);font-size:14px}footer a{color:var(--blue)}
     <label style="width:11em">Your role<select id="role"><option>Criminal</option><option>Civilian</option><option>Police Officer</option></select></label>
     <label style="width:12em">What happens<select id="ev"><option value="killed">Killed</option><option value="arrested">Arrested</option><option value="surrendered">Surrendered</option></select></label>
     <button id="add" type="button">Add item</button>
+    <button id="invb" type="button" class="ghost">Read my bag from a screenshot</button>
     <button id="reset" class="ghost" type="button">Reset list</button>
   </div>
+  <div id="invo" class="ocro2" aria-live="polite"></div>
+  <p class="note">Use a screen that lists your bag and equipment with prices, such as the Fence. It reads the screenshot with the reader picked in the Prison section.</p>
   <p id="rule" style="margin:12px 0 0;font-weight:600"></p>
   <table class="stack"><thead><tr><th>Item</th><th>Where it is</th><th class="num">Value ($)</th><th>Result</th><th></th></tr></thead><tbody id="carry"></tbody></table>
   <div class="tot"><div class="r">You lose<b id="tl">$0</b></div><div>You keep<b id="tk">$0</b></div></div>
@@ -487,12 +491,22 @@ function setCur(v,mode){const cur=num(S.cur),nv=mode==='add'?Math.min(1200,cur+v
 function ocrUI(html){$('ocro').innerHTML=html}
 /* readers: Claude (on claude.ai), Chrome's built-in AI, then the basic offline reader */
 const ENAME={claude:'Claude',chrome:'Chrome’s built-in AI',basic:'the basic text reader'};
-const ASK='This is a screenshot from the video game Rob Run. Find the player character’s total jail time (prison sentence) in years shown on it. Ignore money, prices and other numbers. Reply with JSON only: {"years": <whole number, or null if no jail time is visible>, "quote": "<the few words around the number, as written>"}';
+const ASK=`This is a screenshot from the video game Rob Run. Money in the game uses "." as the thousands separator, so $276.020 means 276020. Read the screenshot and reply with JSON only, no other text:
+{"screen": "jail" if it shows the player's jail time or prison sentence, "inventory" if it shows the player's bag or equipment with prices (for example the Fence screen), otherwise "other",
+ "years": the player's total jail time in years as a whole number, or null if not shown (never use prices, stack counts or money),
+ "quote": "the few words around the years, as written, or empty",
+ "bag_total": the total value shown next to the BAG heading as a whole number, or null,
+ "equipment": [{"name": "short item name", "value": price as a whole number}] for every item in the EQUIPMENT column that shows a price (not the POUCH),
+ "pouch_total": the sum of the prices in the POUCH area, or null,
+ "deal_amount": the DEAL AMOUNT if shown, or null}`;
 const sampleP=(window.claude&&typeof claude.use==='function')?claude.use('sample').catch(()=>null):Promise.resolve(null);
 const withTimeout=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
 const toBlob=img=>{const sc=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*sc);c.height=Math.round(img.height*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);return new Promise(r=>c.toBlob(r,'image/jpeg',.9))};
-function parseAI(t){const m=String(t).match(/\{[\s\S]*\}/);let o=null;try{o=JSON.parse(m?m[0]:t)}catch(e){const n=String(t).match(/\d{1,4}/);o={years:n?+n[0]:null}}
-  const y=Math.round(+o.years);return {c:y>0&&y<=1200?[{n:y,sure:true}]:[],note:typeof o.quote==='string'?o.quote.slice(0,80):''}}
+const amt=v=>{if(v==null||v==='')return null;if(typeof v==='number')return v>0?Math.round(v):null;const d=String(v).replace(/[^\d]/g,'');return d?+d:null};
+function parseAI(t){const m=String(t).match(/\{[\s\S]*\}/);let o={};try{o=JSON.parse(m?m[0]:t)||{}}catch(e){}
+  const y=Math.round(+o.years),eq=Array.isArray(o.equipment)?o.equipment.map(x=>({n:String(x&&x.name||'Item').slice(0,40),v:amt(x&&x.value)})).filter(x=>x.v):[];
+  return {c:y>0&&y<=1200?[{n:y,sure:true}]:[],note:typeof o.quote==='string'?o.quote.slice(0,80):'',screen:o.screen||'',bag:amt(o.bag_total),equip:eq,pouch:amt(o.pouch_total),deal:amt(o.deal_amount)}}
+const NUMRX='\\$?\\s*(\\d{1,3}(?:[.,\\s]\\d{3})+|\\d+)';
 const ENG={
   async claude(img){const sm=await withTimeout(sampleP,4000);if(!sm)return null;const lim=await sm.limits().catch(()=>null);if(!lim||!lim.images)return null;
     onProg('Asking Claude',.4);const r=await sm(ASK,{images:[await toBlob(img)],modelTier:'quick'});return parseAI(r.text)},
@@ -501,36 +515,54 @@ const ENG={
     onProg(av==='available'?'Asking Chrome’s built-in AI':'Downloading Chrome’s built-in AI model',.3);
     const s=await LanguageModel.create({...opt,monitor(m){m.addEventListener('downloadprogress',e=>onProg('Downloading Chrome’s built-in AI model',.3*e.loaded))}});
     try{onProg('Asking Chrome’s built-in AI',.5);const t=await s.prompt([{role:'user',content:[{type:'text',value:ASK},{type:'image',value:await toBlob(img)}]}]);return parseAI(t)}finally{s.destroy&&s.destroy()}},
-  async basic(img){const w=await getWorker();onProg('Reading the screenshot',.7);const {data}=await w.recognize(prep(img));return {c:candidates(data.text||''),note:''}}
+  async basic(img){const w=await getWorker();onProg('Reading the screenshot',.7);const {data}=await w.recognize(prep(img));const t=data.text||'';
+    const bag=t.match(new RegExp('\\bBAG\\b[^\\d$]{0,12}'+NUMRX,'i')),deal=t.match(new RegExp('DEAL\\s*AMOUNT[^\\d$]{0,12}'+NUMRX,'i'));
+    const yw=new RegExp('\\d\\s*'+YW,'i').test(t);
+    return {c:yw?candidates(t):[],note:'',screen:bag||deal?'inventory':'',bag:bag?amt(bag[1]):null,equip:[],pouch:null,deal:deal?amt(deal[1]):null}}
 };
-async function readYears(img){const pick=$('ocre').value,order=pick==='auto'?['claude','chrome','basic']:[pick];let err=null;
-  for(const e of order){try{const r=await ENG[e](img);if(r&&(r.c.length||e===order[order.length-1]))return {...r,eng:e};if(r&&!r.c.length&&pick==='auto')continue}
+const hasInv=r=>r&&(r.bag||r.equip.length);
+async function readShot(img,want){const pick=$('ocre').value,order=pick==='auto'?['claude','chrome','basic']:[pick];let err=null;
+  const good=r=>r&&(want==='years'?r.c.length:hasInv(r));
+  for(const e of order){try{const r=await ENG[e](img);if(good(r)||(r&&e===order[order.length-1]))return {...r,eng:e};if(r&&pick==='auto')continue}
     catch(x){err=x;if(pick!=='auto')throw new Error(ENAME[e]+' couldn’t read it'+(x&&x.message?': '+x.message:'.'))}
     if(pick!=='auto')throw new Error(ENAME[e]+' isn’t available here.')}
-  if(err)throw err;return {c:[],eng:order[order.length-1],note:''}}
+  if(err)throw err;return {c:[],eng:order[order.length-1],note:'',bag:null,equip:[],pouch:null,deal:null}}
 (async()=>{const sel=$('ocre');sel.value=S.ocrEng||'auto';sel.addEventListener('change',()=>{S.ocrEng=sel.value;save()});
   const sm=await withTimeout(sampleP,8000),lim=sm&&await sm.limits().catch(()=>null);if(!(lim&&lim.images))sel.querySelector('[value=claude]').textContent='Claude (only on claude.ai)';
   let av='unavailable';try{if('LanguageModel' in self)av=await LanguageModel.availability({expectedInputs:[{type:'text'},{type:'image'}]})}catch(e){}
   if(av==='unavailable')sel.querySelector('[value=chrome]').textContent='Chrome built-in AI (not in this browser)'})();
-$('ocrb').addEventListener('click',()=>{const f=document.createElement('input');f.type='file';f.accept='image/*';
-  f.addEventListener('change',async()=>{const file=f.files[0];if(!file)return;const url=URL.createObjectURL(file);
-    ocrUI(`<img src="${url}" alt="Your screenshot"><p class="note" id="ocrs">Getting ready…</p><div class="prog"><i id="ocrp"></i></div>`);
-    onProg=(t,v)=>{const a=$('ocrs'),b=$('ocrp');if(a)a.textContent=t;if(b)b.style.width=(v*100).toFixed(0)+'%'};
-    $('ocrb').disabled=true;
+let lastInv=null;
+function applyInv(r){S.items=[];if(r.bag)S.items.push({n:'Bag contents (total)',w:'bag',v:r.bag});r.equip.forEach(x=>S.items.push({n:x.n,w:'equip',v:x.v}));save();carry();
+  const eq=r.equip.reduce((t,x)=>t+x.v,0);
+  return `Filled “What you drop”: bag ${r.bag?money(r.bag):'not found'}${r.equip.length?`, ${r.equip.length} equipment item${r.equip.length>1?'s':''} worth ${money(eq)}`:', no equipment prices found'}.`+
+    (r.pouch?` <span class="note">Pouch (${money(r.pouch)}) left out: the drop rules don’t say what happens to it.</span>`:'')+
+    (r.deal?` <span class="note">Fence deal on screen: ${money(r.deal)}.</span>`:'')}
+function shotUI(out,html){$(out).innerHTML=html}
+function runShot(btnId,out,want,done){const f=document.createElement('input');f.type='file';f.accept='image/*';
+  f.addEventListener('change',async()=>{const file=f.files[0];if(!file)return;const url=URL.createObjectURL(file),pic=`<img src="${url}" alt="Your screenshot">`;
+    shotUI(out,`${pic}<p class="note" id="${out}s">Getting ready…</p><div class="prog"><i id="${out}p"></i></div>`);
+    onProg=(t,v)=>{const a=$(out+'s'),b=$(out+'p');if(a)a.textContent=t;if(b)b.style.width=(v*100).toFixed(0)+'%'};
+    $(btnId).disabled=true;
     try{const img=new Image();await new Promise((r,j)=>{img.onload=r;img.onerror=()=>j(new Error('Couldn’t open that image.'));img.src=url});
-      const {c,eng,note}=await readYears(img);
-      if(!c.length){ocrUI(`<img src="${url}" alt="Your screenshot"><p style="margin:10px 0 0;font-weight:600">No year count found in this screenshot.</p><p class="note">Read by ${ENAME[eng]}. Try a screenshot where the years are clearly visible, or type it in the field above.</p>`);return}
-      const best=c[0],before=num(S.cur),nv=setCur(best.n,'set');
-      ocrUI(`<img src="${url}" alt="Your screenshot"><p style="margin:10px 0 0;font-weight:600">Read ${yrs(best.n)}${best.sure?'':' (no “years” label found, so check it)'}. Your jail time is now ${yrs(nv)}.</p>
-        <p class="note" style="margin:2px 0 0">Read by ${ENAME[eng]}${note?': “'+esc(note)+'”':''}</p>
-        <div class="cands">${before>0&&before!==best.n?`<button type="button" data-add="${best.n}" data-before="${before}">Add ${best.n} to my ${before} instead</button>`:''}${c.slice(1,8).map(x=>`<button type="button" class="alt" data-set="${x.n}">Use ${x.n}</button>`).join('')}</div>
-        <p class="note">Wrong number? Pick another one the reader saw, or type it in the field above.</p>`)}
-    catch(e){ocrUI(`<p style="margin:0;font-weight:600;color:var(--red)">${esc(e&&e.message?e.message:'Reading failed.')}</p><p class="note">You can still type the years in the field above.</p>`)}
-    finally{$('ocrb').disabled=false}});
-  f.click()});
+      const r=await readShot(img,want);done(r,pic)}
+    catch(e){shotUI(out,`<p style="margin:0;font-weight:600;color:var(--red)">${esc(e&&e.message?e.message:'Reading failed.')}</p><p class="note">You can still type the numbers in yourself.</p>`)}
+    finally{$(btnId).disabled=false}});
+  f.click()}
+$('ocrb').addEventListener('click',()=>runShot('ocrb','ocro','years',(r,pic)=>{const by=`Read by ${ENAME[r.eng]}`;
+  if(!r.c.length){lastInv=hasInv(r)?r:null;
+    shotUI('ocro',`${pic}<p style="margin:10px 0 0;font-weight:600">${lastInv?'This is an inventory screen: it doesn’t show your jail time.':'No jail time found in this screenshot.'}</p><p class="note">${by}. ${lastInv?'It does show what you carry, so it can fill “What you drop” instead.':'Use a screen that shows your sentence, or type it in the field above.'}</p>${lastInv?'<div class="cands"><button type="button" data-inv="1">Use it for “What you drop”</button></div>':''}`);return}
+  const best=r.c[0],before=num(S.cur),nv=setCur(best.n,'set');
+  shotUI('ocro',`${pic}<p style="margin:10px 0 0;font-weight:600">Read ${yrs(best.n)}${best.sure?'':' (check it)'}. Your jail time is now ${yrs(nv)}.</p>
+    <p class="note" style="margin:2px 0 0">${by}${r.note?': “'+esc(r.note)+'”':''}</p>
+    <div class="cands">${before>0&&before!==best.n?`<button type="button" data-add="${best.n}" data-before="${before}">Add ${best.n} to my ${before} instead</button>`:''}${r.c.slice(1,8).map(x=>`<button type="button" class="alt" data-set="${x.n}">Use ${x.n}</button>`).join('')}</div>
+    <p class="note">Wrong number? Pick another one the reader saw, or type it in the field above.</p>`)}));
 $('ocro').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.add){S.cur=+b.dataset.before;const nv=setCur(+b.dataset.add,'add');b.parentNode.innerHTML=`<span class="note" style="margin:0">Added. Your jail time is now ${yrs(nv)}.</span>`}
+  if(b.dataset.inv&&lastInv){b.parentNode.innerHTML=`<p style="margin:0;font-weight:600">${applyInv(lastInv)}</p>`;$('loss').scrollIntoView({behavior:'smooth'})}
+  else if(b.dataset.add){S.cur=+b.dataset.before;const nv=setCur(+b.dataset.add,'add');b.parentNode.innerHTML=`<span class="note" style="margin:0">Added. Your jail time is now ${yrs(nv)}.</span>`}
   else if(b.dataset.set){const nv=setCur(+b.dataset.set,'set');b.parentNode.insertAdjacentHTML('afterend',`<p class="note">Set to ${yrs(nv)}.</p>`)}});
+$('invb').addEventListener('click',()=>runShot('invb','invo','inventory',(r,pic)=>{const by=`Read by ${ENAME[r.eng]}`;
+  if(!hasInv(r)){shotUI('invo',`${pic}<p style="margin:10px 0 0;font-weight:600">No bag or equipment prices found.</p><p class="note">${by}. Use the screen that lists your bag and equipment with prices, such as the Fence.${r.eng==='basic'?' The basic reader can only find the bag total: Claude or Chrome’s built-in AI read each equipment item.':''}</p>`);return}
+  shotUI('invo',`${pic}<p style="margin:10px 0 0;font-weight:600">${applyInv(r)}</p><p class="note">${by}. Check the list below and fix anything it misread.</p>`)}));
 /* drops */
 $('role').value=S.role;$('ev').value=S.ev;
 const loses=w=>S.role==='Criminal'&&(S.ev==='killed'||w==='bag');
