@@ -208,9 +208,9 @@ footer{color:var(--mute);font-size:14px}footer a{color:var(--blue)}
         <label>Jail time you have now (years)<input id="f-cur" type="number" min="0" step="1"></label>
       </div>
       <div class="ocr">
-        <div class="row" style="gap:8px"><button type="button" id="ocrb">Read years from a screenshot</button><label style="flex:1 1 200px">Reader<select id="ocre"><option value="auto">Best available</option><option value="claude">Claude</option><option value="chrome">Chrome built-in AI</option><option value="basic">Basic text reader (offline)</option></select></label></div>
-        <p class="note" id="aihint" hidden style="color:var(--ink);font-weight:600">Claude can’t run on this site, and the basic reader can’t read money on busy game screens. For reliable reading, open the <a href="https://claude.ai/artifact/64BVq9pU4PzRRn74GLtZSu" style="color:var(--cash)">claude.ai version</a> (signed in), where Claude reads the screenshot.</p>
-        <p class="note">Works on a screen that shows your jail time, and on storage screens (their contents go into your stash). “Best available” tries Claude, then Chrome’s built-in AI, then the basic reader.</p>
+        <div class="row" style="gap:8px"><button type="button" id="ocrb">Read years from a screenshot</button><label style="flex:1 1 200px">Reader<select id="ocre"><option value="auto">Best available</option><option value="claude">Claude</option><option value="chrome">Chrome built-in AI</option><option value="basic">Offline reader (no account needed)</option></select></label></div>
+        
+        <p class="note">Works on a screen that shows your jail time, and on storage screens (their contents go into your stash). The offline reader runs in your browser: no account, nothing uploaded. The first read downloads it (about 30 MB), later reads start at once. “Best available” uses Claude when you open this on claude.ai, otherwise the offline reader.</p>
         <div id="ocro" aria-live="polite"></div>
       </div>
       <div id="stashl" style="margin-top:10px"></div>
@@ -493,8 +493,8 @@ function candidates(text){const t=text.replace(/(\d)[ ,.](?=\d{3}\b)/g,'$1'),see
   return [...seen].sort((a,b)=>b[1]-a[1]).map(x=>({n:x[0],sure:x[1]===2}))}
 function setCur(v,mode){const cur=num(S.cur),nv=mode==='add'?Math.min(1200,cur+v):v;S.cur=nv;$('f-cur').value=nv;save();sentence();if(sel>=0)info(sel);paint();return nv}
 function ocrUI(html){$('ocro').innerHTML=html}
-/* readers: Claude (on claude.ai), Chrome's built-in AI, then the basic offline reader */
-const ENAME={claude:'Claude',chrome:'Chrome’s built-in AI',basic:'the basic text reader'};
+/* readers: Claude (on claude.ai), Chrome's built-in AI (pick it by hand), and the offline reader */
+const ENAME={claude:'Claude',chrome:'Chrome’s built-in AI',basic:'the offline reader'};
 const ASK=`This is a screenshot from the video game Rob Run. Money in the game uses "." as the thousands separator, so $276.020 means 276020. Read the screenshot and reply with JSON only, no other text:
 {"screen": "jail" if it shows the player's jail time or prison sentence, "inventory" if it shows the player's bag or equipment with prices (for example the Fence screen), otherwise "other",
  "years": the player's total jail time in years as a whole number, or null if not shown (never use prices, stack counts or money),
@@ -511,6 +511,39 @@ const amt=v=>{if(v==null||v==='')return null;if(typeof v==='number')return v>0?M
 function parseAI(t){const m=String(t).match(/\{[\s\S]*\}/);let o={};try{o=JSON.parse(m?m[0]:t)||{}}catch(e){}
   const y=Math.round(+o.years),eq=Array.isArray(o.equipment)?o.equipment.map(x=>({n:String(x&&x.name||'Item').slice(0,40),v:amt(x&&x.value)})).filter(x=>x.v):[];
   return {c:y>0&&y<=1200?[{n:y,sure:true}]:[],note:typeof o.quote==='string'?o.quote.slice(0,80):'',screen:o.screen||'',bag:amt(o.bag_total),equip:eq,cont:Array.isArray(o.containers)?o.containers.map(x=>({n:String(x&&x.name||'Container').slice(0,40),v:amt(x&&x.value)})).filter(x=>x.v):[],pouch:amt(o.pouch_total),deal:amt(o.deal_amount)}}
+/* turn positioned text from the offline reader into what the calculator needs */
+const NOTCONT=/BAG|EQUIP|POUCH|FENCE|DEAL|COST|BONUS|TOTAL|TRANSFER|CLOSE|TAKE|SELL|BUY/i;
+function moneyOf(t){t=t.replace(/\s/g,'').replace(/\$.*?(\$)/,'$1').replace(/(\$[\d.,\-]+)\$.*$/,'$1');
+  let m=t.match(/^\$(\d[\d.,\-]*)$/);if(m){const v=+m[1].replace(/\D/g,'');return v>0?v:null}
+  m=t.match(/^([S5]?)(\d[\d.,\-]*\d)$/);if(!m||!/[.,\-]/.test(m[0]))return null;
+  let s=m[0];const strict=x=>/^\d{1,3}(?:[.,\-]\d{3})+$/.test(x);
+  if(/^[S5]/.test(s)){const r=s.slice(1);if(s[0]==='S'||strict(r)||(!strict(s)&&/^\d{4,}[.,\-]/.test(s)&&/^\d/.test(r)))s=r}
+  const v=+s.replace(/\D/g,'');return v>0?v:null}
+function nameOf(t){let s=t.toUpperCase().replace(/[^A-Z ]/g,'').replace(/I?GHTSTAN.?$/,'NIGHTSTAND').replace(/^(SMALL|LARGE|BIG|MEDIUM|OLD|METAL|WOODEN)(?=[A-Z])/,'$1 ');
+  return s.toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase()).trim().slice(0,40)}
+function parseToks(T){
+  const toks=T.map(o=>{const raw=o.text.trim(),sp=raw.replace(/\s/g,'');let v=moneyOf(sp),label='';
+      if(v==null){const m=sp.match(/^([A-Za-z]{2,})(\$[\d.,\-]+)$/);if(m){label=m[1];v=moneyOf(m[2])}}
+      return {...o,raw,sp,v,label:v==null?sp:label,cy:o.y+o.h/2}});
+  const row=(a,b)=>Math.abs(a.cy-b.cy)<=.6*Math.max(a.h,b.h);
+  const right=a=>toks.filter(b=>b!==a&&row(a,b)&&b.x>a.x+a.w*.5).sort((p,q)=>p.x-q.x)[0];
+  const moneyRight=a=>{if(a.v!=null&&a.label)return a.v;const b=right(a);return b&&b.v!=null&&!b.label?b.v:null};
+  const find=rx=>toks.find(t=>t.label&&rx.test(t.label));
+  const bagL=find(/^[BR]AG$/i),eqL=find(/^EQUIPMENT$/i)||find(/EQUIP/i),poL=find(/^POUCH$/i),dealL=find(/DEAL\s*AMOUNT/i);
+  const bag=bagL?moneyRight(bagL):null,deal=dealL?moneyRight(dealL):null;
+  let equip=[],pouch=null;
+  if(eqL){const x0=eqL.x-eqL.w*.4,y1=poL?poL.y:Infinity;
+    equip=toks.filter(t=>t.v!=null&&!t.label&&/^\$/.test(t.sp)&&t.x>=x0&&t.y>eqL.y+eqL.h*.5&&t.cy<y1).sort((a,b)=>a.y-b.y||a.x-b.x).map((t,i)=>({n:'Equipment item '+(i+1),v:t.v}));
+    if(poL){const p=toks.filter(t=>t.v!=null&&!t.label&&/^\$/.test(t.sp)&&t.x>=x0&&t.y>poL.y+poL.h*.5&&t.y<poL.y+poL.h*8);if(p.length)pouch=p.reduce((s,t)=>s+t.v,0)}}
+  const cont=[];
+  toks.forEach(t=>{if(!t.label||t===bagL||t===eqL||t===poL||t===dealL||NOTCONT.test(t.label))return;
+    if(!/^[A-Za-z ]{5,}$/.test(t.label)||t.label!==t.label.toUpperCase())return;const v=moneyRight(t);if(v)cont.push({n:nameOf(t.label),v})});
+  // lines of text for the jail-time search (money left out)
+  const rows=[];toks.filter(t=>t.v==null||t.label).sort((a,b)=>a.cy-b.cy).forEach(t=>{const r=rows.find(r=>row(r[0],t));r?r.push(t):rows.push([t])});
+  const text=rows.map(r=>r.sort((a,b)=>a.x-b.x).map(t=>t.raw).join(' ')).join('\n');
+  return {bag,deal,equip,pouch,cont,text}}
+let padP=null;
+function loadPaddle(){return padP||(padP=new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='ocr/paddle.js';sc.onload=()=>res(window.PaddleRead);sc.onerror=()=>{padP=null;rej(new Error('The reader didn’t load.'))};document.head.appendChild(sc)}))}
 const NUMRX='\\$?\\s*(\\d{1,3}(?:[.,\\s]\\d{3})+|\\d+)';
 const ENG={
   async claude(img){const sm=await withTimeout(sampleP,4000);if(!sm)return null;const lim=await sm.limits().catch(()=>null);if(!lim||!lim.images)return null;
@@ -520,13 +553,16 @@ const ENG={
     onProg(av==='available'?'Asking Chrome’s built-in AI':'Downloading Chrome’s built-in AI model',.3);
     const s=await LanguageModel.create({...opt,monitor(m){m.addEventListener('downloadprogress',e=>onProg('Downloading Chrome’s built-in AI model',.3*e.loaded))}});
     try{onProg('Asking Chrome’s built-in AI',.5);const t=await s.prompt([{role:'user',content:[{type:'text',value:ASK},{type:'image',value:await toBlob(img)}]}]);return parseAI(t)}finally{s.destroy&&s.destroy()}},
-  async basic(img){const w=await getWorker();onProg('Reading the screenshot',.7);const {data}=await w.recognize(prep(img));const t=data.text||'';
+  async basic(img){let toks=null;try{const P=await loadPaddle();toks=await P.read(img,onProg)}catch(e){toks=null}
+    if(toks){const r=parseToks(toks),yw=new RegExp('\\d\\s*'+YW,'i').test(r.text);
+      return {c:yw?candidates(r.text):[],note:'',screen:r.bag||r.deal?'inventory':'',bag:r.bag,equip:r.equip,cont:r.cont,pouch:r.pouch,deal:r.deal}}
+    const w=await getWorker();onProg('Reading the screenshot',.7);const {data}=await w.recognize(prep(img));const t=data.text||'';
     const bag=t.match(new RegExp('\\bBAG\\b[^\\d$]{0,12}'+NUMRX,'i')),deal=t.match(new RegExp('DEAL\\s*AMOUNT[^\\d$]{0,12}'+NUMRX,'i'));
     const yw=new RegExp('\\d\\s*'+YW,'i').test(t);
     return {c:yw?candidates(t):[],note:'',screen:bag||deal?'inventory':'',bag:bag?amt(bag[1]):null,equip:[],cont:[],pouch:null,deal:deal?amt(deal[1]):null}}
 };
 const hasInv=r=>r&&(r.bag||r.equip.length);const hasCont=r=>r&&r.cont&&r.cont.length;
-async function readShot(img,want){const pick=$('ocre').value,order=pick==='auto'?['claude','chrome','basic']:[pick];let err=null;
+async function readShot(img,want){const pick=$('ocre').value,order=pick==='auto'?['claude','basic']:[pick];let err=null;
   const good=r=>r&&(want==='years'?r.c.length:hasInv(r)||hasCont(r));
   for(const e of order){try{const r=await ENG[e](img);if(r&&(e!=='basic'||good(r)||e===order[order.length-1]))return {...r,eng:e};if(r&&pick==='auto')continue}
     catch(x){err=x;if(pick!=='auto')throw new Error(ENAME[e]+' couldn’t read it'+(x&&x.message?': '+x.message:'.'))}
@@ -536,7 +572,7 @@ async function readShot(img,want){const pick=$('ocre').value,order=pick==='auto'
   const sm=await withTimeout(sampleP,8000),lim=sm&&await sm.limits().catch(()=>null);if(!(lim&&lim.images))sel.querySelector('[value=claude]').textContent='Claude (only on claude.ai)';
   let av='unavailable';try{if('LanguageModel' in self)av=await LanguageModel.availability({expectedInputs:[{type:'text'},{type:'image'}]})}catch(e){}
   if(av==='unavailable')sel.querySelector('[value=chrome]').textContent='Chrome built-in AI (not in this browser)';
-  if(!(lim&&lim.images))$('aihint').hidden=false})();
+})();
 let lastInv=null;
 let lastCont=[];
 function stashOffer(r){lastCont=hasCont(r)?r.cont:[];if(!lastCont.length)return '';
@@ -568,7 +604,8 @@ function cropTool(){if(!lastShot)return;const {img,out}=lastShot;
   box.addEventListener('pointerup',()=>{a=null});
   $('cread').addEventListener('click',async()=>{const k=img.width/cv.getBoundingClientRect().width;const sx=rect.x*k,sy=rect.y*k,sw=rect.w*k,sh=rect.h*k;
     $('cres').innerHTML='<p class="note">Reading…</p>';$('cread').disabled=true;
-    try{const w=await getWorker();const v=await readBox(w,img,sx,sy,sw,sh);cropResult(v)}
+    try{let v=null;try{const P=await loadPaddle();const r=await P.readLine(img,sx,sy,sw,sh);const c=[r.parts.map(x=>x.text).join(''),r.whole.text,...r.parts.map(x=>x.text)].map(t=>t.replace(/\s/g,''));v=c.map(moneyOf).find(x=>x)||(+(c.join(' ').match(/\d+/)||[])[0]||null)}catch(e){}
+      if(v==null){const w=await getWorker();v=await readBox(w,img,sx,sy,sw,sh)}cropResult(v)}
     catch(e){$('cres').innerHTML=`<p style="color:var(--red);font-weight:600">${esc(e&&e.message?e.message:'Reading failed.')}</p>`}finally{$('cread').disabled=false}})}
 function boxCanvas(img,sx,sy,sw,sh,bin){const f=Math.max(2,Math.min(8,120/sh)),pad=16,c=document.createElement('canvas');c.width=Math.round(sw*f)+pad*2;c.height=Math.round(sh*f)+pad*2;
   const x=c.getContext('2d');x.imageSmoothingQuality='high';const iw=c.width-pad*2,ih=c.height-pad*2;x.drawImage(img,sx,sy,sw,sh,pad,pad,iw,ih);
@@ -618,7 +655,7 @@ $('ocro').addEventListener('click',e=>{if(stashClick(e))return;const b=e.target.
   else if(b.dataset.add){S.cur=+b.dataset.before;const nv=setCur(+b.dataset.add,'add');b.parentNode.innerHTML=`<span class="note" style="margin:0">Added. Your jail time is now ${yrs(nv)}.</span>`}
   else if(b.dataset.set){const nv=setCur(+b.dataset.set,'set');b.parentNode.insertAdjacentHTML('afterend',`<p class="note">Set to ${yrs(nv)}.</p>`)}});
 $('invb').addEventListener('click',()=>runShot('invb','invo','inventory',(r,pic)=>{const by=`Read by ${ENAME[r.eng]}`;
-  if(!hasInv(r)){shotUI('invo',`${pic}<p style="margin:10px 0 0;font-weight:600">No bag or equipment prices found.</p>${stashOffer(r)}<p class="note">${by}. Use the screen that lists your bag and equipment with prices, such as the Fence.${r.eng==='basic'?' The basic reader can only find the bag total: Claude or Chrome’s built-in AI read each equipment item.':''}</p>`);return}
+  if(!hasInv(r)){shotUI('invo',`${pic}<p style="margin:10px 0 0;font-weight:600">No bag or equipment prices found.</p>${stashOffer(r)}<p class="note">${by}. Use the screen that lists your bag and equipment with prices, such as the Fence.</p>`);return}
   shotUI('invo',`${pic}<p style="margin:10px 0 0;font-weight:600">${applyInv(r)}</p><p class="note">${by}. Check the list below and fix anything it misread.</p>${stashOffer(r)}`)}));
 $('invo').addEventListener('click',stashClick);
 $('stashl').addEventListener('click',e=>{const b=e.target.closest('[data-unstash]');if(!b)return;S.stash.splice(+b.dataset.unstash,1);save();drawStash();sentence()});
